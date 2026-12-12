@@ -1,0 +1,197 @@
+// Offline tests: no browser, no network. They cover the shapes, sculpting, baking, the GLB (read back
+// with three.js's own GLTFLoader), the warnings, the CLI and the docs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SKILL = path.join(ROOT, 'skills/claygen');
+const CLI = path.join(SKILL, 'claygen.cjs');
+const FIX = path.join(ROOT, 'tests/fixtures');
+const { sd, op, onSurface, handmade } = await import(pathToFileURL(path.join(SKILL, 'lib/shapes.js')).href);
+const { sculpt } = await import(pathToFileURL(path.join(SKILL, 'lib/sculpt.js')).href);
+const { bake } = await import(pathToFileURL(path.join(SKILL, 'lib/bake.js')).href);
+const { readGlb } = await import(pathToFileURL(path.join(SKILL, 'lib/glb.js')).href);
+const blob = await import(pathToFileURL(path.join(FIX, 'blob.model.js')).href);
+const faulty = await import(pathToFileURL(path.join(FIX, 'faulty.model.js')).href);
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'claygen-test-'));
+const cli = (args, cwd) => {
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent' } });
+  const last = r.stdout.trim().split('\n').pop();
+  return { ...r, json: (() => { try { return JSON.parse(last); } catch { return null; } })() };
+};
+
+// Every point inside a shape lies inside its box.
+function boxHolds(f, samples = 20000) {
+  const b = f.box, w = [b[3] - b[0], b[4] - b[1], b[5] - b[2]];
+  let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < samples; i++) {
+    // sample a region twice the box, so points outside it are tested too
+    const p = [0, 1, 2].map((k) => b[k] - w[k] / 2 + rnd() * w[k] * 2);
+    if (f(...p) < 0 && !(p[0] >= b[0] && p[0] <= b[3] && p[1] >= b[1] && p[1] <= b[4] && p[2] >= b[2] && p[2] <= b[5])) return false;
+  }
+  return true;
+}
+
+test('shapes measure distance', () => {
+  const s = sd.sphere(0, 0, 0, 1);
+  assert.ok(Math.abs(s(2, 0, 0) - 1) < 1e-9);
+  assert.ok(s(0, 0, 0) < 0);
+  assert.ok(Math.abs(sd.capsule([0, 0, 0], [0, 1, 0], 0.1)(0.3, 0.5, 0) - 0.2) < 1e-9);
+});
+
+test('bounds hold the shape after blends, moves, turns, scales and squashes', () => {
+  const body = op.blend(0.1, sd.ellipsoid(0, 0.4, 0, 0.3, 0.4, 0.2), sd.capsule([0.2, 0.5, 0], [0.5, 0.2, 0.1], 0.08));
+  for (const f of [body, op.move(body, 0.3, -0.2, 0.5), op.rotateY(body, 0.7), op.rotateX(body, -1.2), op.rotateZ(body, 2), op.scale(body, 1.5, 0.5, 1), op.squash(body, 0.7), op.mirrorX(body),
+    op.skin(body, sd.sphere(0, 0.4, 0.2, 0.2)), op.carve(0.02, body, sd.sphere(0, 0.4, 0.2, 0.1)), handmade(body, { amount: 0.03, dents: 3 }), sd.coil([[0, 0, 0], [0.2, 0.3, 0], [0.1, 0.6, 0.2]], 0.05, 0.02), sd.spiral(0, 0, 0, 0.05, 0.3, 0.04)]) {
+    assert.ok(boxHolds(f), `box of a shape holds it: ${f.box.map((v) => v.toFixed(2))}`);
+  }
+});
+
+test('onSurface finds where a ray leaves a shape', () => {
+  const p = onSurface(sd.sphere(0, 0.5, 0, 0.2), [0, 0.5, 0], [0, 0, 1]);
+  assert.ok(Math.abs(p[2] - 0.2) < 1e-4 && Math.abs(p[1] - 0.5) < 1e-9);
+  const sunk = onSurface(sd.sphere(0, 0.5, 0, 0.2), [0, 0.5, 0], [0, 0, 1], 0.05);
+  assert.ok(Math.abs(sunk[2] - 0.15) < 1e-4);
+  assert.throws(() => onSurface(sd.sphere(0, 0, 0, 0.1), [1, 1, 1], [0, 0, 1]), /inside/);
+});
+
+test('sculpting a sphere gives a closed mesh of the right size', () => {
+  const g = sculpt(sd.sphere(0, 0, 0, 0.5), { detail: 40, ao: 0 });
+  const edges = new Map();
+  for (let i = 0; i < g.indices.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = g.indices[i + k], b = g.indices[i + (k + 1) % 3], key = a < b ? `${a},${b}` : `${b},${a}`;
+    edges.set(key, (edges.get(key) || 0) + 1);
+  }
+  assert.ok([...edges.values()].every((n) => n === 2), 'every edge is shared by two triangles');
+  for (let i = 0; i < g.positions.length; i += 3) assert.ok(Math.abs(Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]) - 0.5) < 0.01);
+  assert.equal(g.clipped, false);
+});
+
+test('lumps stay within their amount, and contact shading darkens a crease', () => {
+  const s = sd.sphere(0, 0, 0, 0.5), h = handmade(s, { amount: 0.02, seed: 3 });
+  for (let i = 0; i < 2000; i++) { const p = [Math.sin(i) * 0.6, Math.cos(i * 1.3) * 0.6, Math.sin(i * 0.7) * 0.6]; assert.ok(Math.abs(h(...p) - s(...p)) <= 0.02 + 1e-9); }
+  const two = op.union(sd.sphere(-0.25, 0, 0, 0.3), sd.sphere(0.25, 0, 0, 0.3));
+  const g = sculpt(two, { detail: 48 });
+  let crease = 1, outer = 0;
+  for (let i = 0; i < g.positions.length; i += 3) {
+    if (Math.abs(g.positions[i]) < 0.03 && g.positions[i + 1] > 0) crease = Math.min(crease, g.colors[i]);
+    if (Math.abs(g.positions[i]) > 0.5) outer = Math.max(outer, g.colors[i]);
+  }
+  assert.ok(crease < outer - 0.2, `crease ${crease} is darker than the outside ${outer}`);
+});
+
+test('baking is deterministic, sized, standing on the floor and facing +Z', async () => {
+  const a = await bake(blob, { height: 0.5 }), b = await bake(blob, { height: 0.5 });
+  assert.ok(a.glb.equals(b.glb), 'same model, same bytes');
+  assert.equal(a.info.height, 0.5);
+  assert.deepEqual(a.info.warnings, []);
+  assert.deepEqual(a.info.clips.map((c) => [c.name, c.frames, c.loop]), [['hop', 12, true], ['nod', 5, false]]);
+  assert.ok(a.info.parts.some((p) => p.name === 'HeadTop' && p.attach));
+});
+
+test('the GLB loads in three.js with its clay settings, clips on twos and loops', async () => {
+  const dir = tmp();
+  const { glb } = await bake(blob, { height: 0.5 });
+  fs.writeFileSync(path.join(dir, 'blob.glb'), glb);
+  // Give the vendored three a package name, so GLTFLoader's `import 'three'` resolves in Node.
+  const pkg = path.join(dir, 'node_modules/three');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'three', type: 'module', exports: { '.': './three.module.js', './addons/*': './addons/*' } }));
+  for (const f of ['three.module.js', 'three.core.js', 'addons']) fs.cpSync(path.join(SKILL, 'vendor', f), path.join(pkg, f), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'load.mjs'), `
+    import fs from 'node:fs';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    const buf = fs.readFileSync('blob.glb');
+    new GLTFLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), '', (g) => {
+      const meshes = []; g.scene.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      const box = new THREE.Box3().setFromObject(g.scene);
+      const hop = g.animations.find((c) => c.name === 'hop');
+      console.log(JSON.stringify({
+        names: [], meshes: meshes.length, colors: meshes.every((m) => !!m.geometry.attributes.color || m.material.userData.claygen.kind === 'bead'),
+        kinds: [...new Set(meshes.map((m) => m.material.userData.claygen && m.material.userData.claygen.kind))].sort(),
+        minY: box.min.y, maxY: box.max.y, extras: g.scene.userData.claygen,
+        clips: g.animations.map((c) => c.name), loop: hop.userData.loop, discrete: hop.tracks.every((t) => t.getInterpolation() === THREE.InterpolateDiscrete),
+        hand: !!g.scene.getObjectByName('HeadTop'),
+      }));
+    }, (e) => { console.log(JSON.stringify({ error: String(e) })); });`);
+  const r = spawnSync(process.execPath, ['load.mjs'], { cwd: dir, encoding: 'utf8' });
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(out.error, undefined, r.stderr);
+  assert.ok(out.colors, 'clay meshes carry baked contact shading');
+  assert.deepEqual(out.kinds, ['bead', 'clay']);
+  assert.ok(Math.abs(out.minY) < 0.02, `stands on y = 0 (${out.minY})`);
+  assert.ok(Math.abs(out.maxY - 0.5) < 0.03, `0.5 tall (${out.maxY})`);
+  assert.equal(out.extras.height, 0.5);
+  assert.deepEqual(out.clips, ['hop', 'nod']);
+  assert.equal(out.loop, true);
+  assert.ok(out.discrete, 'clips are STEP, played as InterpolateDiscrete: on twos in any engine');
+  assert.ok(out.hand);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('big pieces use 32-bit indices', async () => {
+  const g = sculpt(sd.sphere(0, 0, 0, 0.5), { detail: 160, ao: 0 });
+  assert.ok(g.positions.length / 3 > 65535);
+  assert.ok(g.indices instanceof Uint32Array);
+});
+
+test('warnings catch floating, thin parts, eyes facing away and loops that jump', async () => {
+  const { info } = await bake(faulty);
+  const w = info.warnings.join('\n');
+  assert.match(w, /floats/);
+  assert.match(w, /cells across/);
+  assert.match(w, /face away from \+Z/);
+  assert.match(w, /spin loops/);
+});
+
+test('CLI: version, help, errors and dry runs', () => {
+  const v = cli(['--version']);
+  assert.equal(v.json.success, true);
+  assert.match(v.json.version, /^\d{4}\.\d{1,2}\.\d{1,2}(\.\d+)?$/);
+  const h = cli(['--help']);
+  for (const c of ['make', 'preview', 'render', 'inspect', 'kit', '--dir', '--height', '--draft', '--dry-run']) assert.ok(h.stdout.includes(c), c);
+  assert.equal(cli(['nonsense']).json.success, false);
+  const dir = tmp();
+  const d = cli(['make', path.join(FIX, 'blob.model.js'), '--dir', 'out', '--dry-run'], dir);
+  assert.equal(d.json.success, true); assert.equal(d.json.dryRun, true); assert.ok(!fs.existsSync(path.join(dir, 'out')));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('CLI: make writes the GLB, the record and the model; remakes reuse their folder; others never overwrite', () => {
+  const dir = tmp();
+  const a = cli(['make', path.join(FIX, 'blob.model.js'), '--dir', 'out', '--no-preview', '--height', '0.4'], dir);
+  assert.equal(a.json.success, true, a.stdout + a.stderr);
+  const rec = JSON.parse(fs.readFileSync(path.join(dir, 'out/blob/claygen.json'), 'utf8'));
+  assert.equal(rec.height, 0.4); assert.equal(rec.creditsUsed, 0); assert.ok(rec.model.sha1);
+  assert.ok(fs.existsSync(path.join(dir, 'out/blob/source/blob.model.js')));
+  const again = cli(['make', path.join(FIX, 'blob.model.js'), '--dir', 'out', '--no-preview'], dir);
+  assert.equal(again.json.name, 'blob');
+  fs.copyFileSync(path.join(FIX, 'blob.model.js'), path.join(dir, 'other.model.js'));
+  const other = cli(['make', 'other.model.js', '--dir', 'out', '--no-preview', '--name', 'blob'], dir);
+  assert.equal(other.json.name, 'blob-v2');
+  const i = cli(['inspect', 'blob', '--dir', 'out'], dir);
+  assert.equal(i.json.success, true);
+  assert.deepEqual(i.json.clips.map((c) => [c.name, c.stepped]), [['hop', true], ['nod', true]]);
+  const k = cli(['kit', 'game/vendor/claygen'], dir);
+  assert.equal(k.json.success, true);
+  for (const f of ['kit/clay.js', 'kit/lens.js', 'kit/stage.js', 'three/three.module.js', 'three/LICENSE', 'three/addons/loaders/GLTFLoader.js']) assert.ok(fs.existsSync(path.join(dir, 'game/vendor/claygen', f)), f);
+  // A preview needs the browser; without playwright-cli on the PATH it says so plainly.
+  const p = cli(['preview', 'blob', '--dir', 'out'], dir);
+  assert.equal(p.json.success, false); assert.match(p.json.error, /playwright-cli/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('release files agree', () => {
+  const plugin = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills/.claude-plugin/plugin.json'), 'utf8'));
+  const top = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').match(/^## v(\S+)/m);
+  assert.equal(top[1], plugin.version, 'CHANGELOG top heading matches plugin.json');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, plugin.version);
+  assert.equal(fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8'), fs.readFileSync(path.join(ROOT, 'skills/LICENSE'), 'utf8'));
+});
