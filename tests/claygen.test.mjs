@@ -195,3 +195,15 @@ test('release files agree', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, plugin.version);
   assert.equal(fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8'), fs.readFileSync(path.join(ROOT, 'skills/LICENSE'), 'utf8'));
 });
+
+test('every command and option is in the help, SKILL.md and the README', () => {
+  const help = cli(['--help']).stdout;
+  const skill = fs.readFileSync(path.join(SKILL, 'SKILL.md'), 'utf8'), readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const flags = [...new Set(help.match(/--[a-z][a-z-]+/g))].filter((f) => !['--version', '--help'].includes(f));
+  const commands = ['make', 'preview', 'render', 'inspect', 'kit'];
+  assert.ok(flags.length >= 15);
+  for (const f of flags) { assert.ok(skill.includes(`\`${f}`), `SKILL.md has ${f}`); assert.ok(readme.includes(`\`${f}`), `README has ${f}`); }
+  for (const c of commands) { assert.ok(skill.includes(`\`${c} `), `SKILL.md has ${c}`); assert.ok(readme.includes(`\`${c} `), `README has ${c}`); }
+  for (const r of skill.match(/references\/[a-z-]+\.md/g)) assert.ok(fs.existsSync(path.join(SKILL, r)), r);
+  assert.ok(skill.match(/^argument-hint: (.*)$/m)[1].length <= 110);
+});

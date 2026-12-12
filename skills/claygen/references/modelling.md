@@ -1,0 +1,129 @@
+# Modelling in clay
+
+A model file is a plain JavaScript module. It imports nothing: claygen passes in everything it
+needs. Model in **puppet units**: about 1 unit tall, standing on y = 0, facing +Z (toward the
+viewer). `--height` scales it to meters when it's baked.
+
+```js
+// "A small, plump, worn nursery teddy bear in clay: honey-gold, no clothes, bead eyes."
+export const meta = { name: 'bear', reference: 'concepts/bear.png', light: 'studio', backdrop: 0xeedcc0 };
+
+export function build({ sd, op, piece, bead, root, onSurface }) {
+  const GOLD = 0xc6914c, PALE = 0xdcbb88, MAT = { detail: 1.7, prints: 1, shine: 0.2, scale: 5, wax: 0.6, tint: 0.7 };
+  const body = root.part('body');                               // pivot at the feet
+  const torso = sd.ellipsoid(0, 0.4, 0, 0.25, 0.25, 0.21);
+  body.add(piece(op.intersect(torso, sd.box(0, 0.55, 0, 1, 0.6, 1, 0.001)), GOLD, { seed: 1, detail: 120, floor: 0, material: MAT }));
+  body.add(piece(op.skin(torso, sd.ellipsoid(0, 0.38, 0.2, 0.16, 0.2, 0.2), 0.022), PALE, { seed: 2, lumps: 0.5, dents: 0, detail: 120, material: MAT }));
+  const head = body.part('head', { at: [0, 0.66, 0], turn: [0.06, 0.08, 0.1] });   // a slight tilt: charm
+  const skull = sd.ellipsoid(0, 0.81, 0, 0.2, 0.19, 0.19);
+  head.add(piece(skull, GOLD, { seed: 3, detail: 130, material: MAT }));
+  for (const s of [-1, 1]) head.add(bead(onSurface(skull, [s * 0.07, 0.85, 0], [s * 0.35, 0.1, 1], 0.008), 0.021));
+  head.attach('HeadTop', [0, 1.0, 0]);
+  return { poses: { /* see puppets.md */ }, clips: { /* see puppets.md */ } };
+}
+```
+
+## Parts, pivots and attach points
+
+- `root.part(name, { at, turn })` makes a part; `part.part(...)` makes a child. `at` is the pivot
+  (where it joins its parent, and what it turns about), in model space. `turn` is its rest turn in
+  radians ([x, y, z]). Pieces are written where they sit in model space **before** any turn: model
+  the head upright, then tilt it with its part's `turn`.
+- Everything that should move with a part belongs to that part: eyes, brows, a mane or hat on the
+  head. A piece added to the body stays behind when the head turns.
+- Name parts so a game can find them: `body`, `head`, `armL`, `armR`, `legL`, `legR`, `tail`.
+  Left and right are the character's own (its left is +X, since it faces +Z).
+- `part.attach(name, at)` adds an empty attach point. Use `RightHand` and `LeftHand` (the names
+  meshgen's rigs use, so a game's held-item code works for both) and `HeadTop` for hats.
+
+## Pieces and beads
+
+`piece(shape, colour, opts)`: one colour of clay, sculpted with the hand-made touch.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `seed` | 1 | different per piece, so lumps and dents differ |
+| `lumps` | 1 | uneven pressure (0 none, 0.4 careful, 1.2 rough). Lower it on faces |
+| `dents` | 2 | thumb presses. 0 to 1 on a face: dents there look like damage |
+| `detail` | 64 | grid cells per unit. A part needs 4 or more cells across its thinnest width |
+| `floor` | null | the y it stands on (0 for anything on the ground), for contact shading |
+| `ao` | 1 | contact shading strength. About 0.6 keeps small ears from going muddy |
+| `material` | | the clay surface: `detail` (marks, 1 normal, 2 rough), `prints` (0..1), `scale` (marks per unit), `boil`, `shine` (0 chalky .. 1 smooth), `tint` (uneven colour), `wax` (glow at the edges) |
+
+`bead(at, radius, colour)`: a glossy sphere for eyes, buttons and nose beads.
+
+Contact shading is baked across pieces: where a head presses on a body, both darken a little.
+
+## Shapes: `sd`
+
+| Call | Shape |
+|---|---|
+| `sphere(cx, cy, cz, r)` | ball |
+| `ellipsoid(cx, cy, cz, rx, ry, rz)` | squashed ball: most bodies, heads, muzzles, feet, leaves |
+| `capsule(a, b, ra, rb = ra)` | a rolled coil from point a to b: limbs, beaks, horns, brows |
+| `box(cx, cy, cz, hx, hy, hz, r)` | rounded block (half sizes); keep r > 0 |
+| `torus(cx, cy, cz, R, r)` | ring lying flat |
+| `cylinder(cx, cy, cz, radius, halfHeight, r)` | rounded puck standing on y |
+| `cone(cx, cy, cz, rb, rt, h)` | rounded cone: noses, spikes, tree tops |
+| `coil(points, r0, r1 = r0)` | a snake of clay along a path: tails, rims, handles, hair locks |
+| `spiral(cx, cy, cz, r0, r1, tube)` | flat spiral of rolled clay: shells, cinnamon rolls |
+
+## Operators: `op`
+
+| Call | What it does |
+|---|---|
+| `union(...f)` | together, with a seam |
+| `blend(k, ...f)` | melted together over a width k (a thumb-smoothed join) |
+| `carve(k, a, b)` | a with b scooped out: mouths, nostrils, tool lines |
+| `intersect(a, b)` | only where both are: cut a shape flat |
+| `skin(base, region, thickness, k)` | a patch pressed onto base: tummies, muzzles, cheeks, eye discs |
+| `inflate(f, r)` | fatten by r |
+| `move(f, dx, dy, dz)`, `rotateX/Y/Z(f, a)` | move, turn about the origin |
+| `scale(f, sx, sy, sz)`, `squash(f, sy, y0)` | stretch about the origin; squash keeping volume |
+| `mirrorX(f)` | mirror across x = 0: make one ear, get the other |
+
+Every shape carries its own bounds, so you never write a sculpting box by hand.
+
+`onSurface(shape, from, dir, sink)` returns where a ray from `from` (inside the shape, such as the
+middle of the head) going out along `dir` leaves its surface, pushed `sink` back in. Use it to seat
+eyes, brows, nostrils and speckles exactly on a face. Floating details cost a round every time.
+
+## Lessons (each one cost a round of fixing)
+
+1. **Blend width.** Keep k under a quarter of the thinner part, or the thin part melts away.
+2. **Patches are skins** made from the base piece's own shape (`op.skin(torso, region, 0.02 to 0.04)`),
+   as their own piece in their own colour. A half-buried ellipsoid shows lumpy edges.
+3. **Real joins are separate pieces** pressed together with a slight overlap: head on body, arms on
+   shoulders. Blending everything into one piece gives a blob with no structure.
+4. **Detail is cells per unit.** A brow of radius 0.006 needs detail 500 as its own small piece. Big
+   pieces at 110 to 130 look right; 60 is plenty for `--draft`.
+5. **Flat bottoms.** Cut what stands on the floor flat a little below 0
+   (`op.intersect(f, sd.box(0, 0.55, 0, 1, 0.6, 1, 0.001))`) and give it `floor: 0`.
+6. **Colours shift under the warm light:** a piece renders about 12% darker in red, 23% in green and
+   35% in blue than its hex. Sample the concept's colours and divide by those factors, rather than
+   guessing: that saves two rounds.
+7. **Faces: few dents, low lumps,** details seated with `onSurface`, brows angled for the expression
+   (inner ends higher is worried or sad; lower is cross).
+8. **Hair is a shell, not hanging coils.** Inflate the head, cut it at a scalloped hairline (a fringe
+   above the brows, lower at the nape), press grooves between the locks with `carve`, then add a few
+   short flicked-out coils. Coils hung round a head look like melted chocolate.
+9. **Ears are skins on a solid ear,** not a dish carved into a thin one (that punches through).
+10. **Wings and feathers:** press scallops into one broad wing piece; separate feather lumps read as
+    fingers.
+11. **Tails:** check they aren't hidden inside a haunch or behind the body from the sheet's views.
+12. **Lower the head a little into the shoulders** to hide a collar-like neck seam.
+13. **Thin parts made once, placed many times.** Build an ear or a leg about the origin, then
+    `op.move`/`op.rotateY`/`op.mirrorX` it into place; or give it its own part and place the part.
+
+## Recipes
+
+- **Face:** an ellipsoid head; a pale muzzle as its own piece pressed on the front; a dark clay nose;
+  a mouth carved into the muzzle with three short capsules; bead eyes set wide just above the muzzle;
+  thin capsule brows.
+- **Animal standing on hind legs:** a pear body (two blended ellipsoids), legs as capsules blended
+  into flattened ellipsoid feet in the same piece, arms as their own parts at the shoulders.
+- **Four-legged animal:** a long body ellipsoid, four leg capsules with flattened hoof pieces in a
+  darker clay, the head on a neck part so it can droop or nod, a coil tail with a tuft.
+- **Clothes:** separate pieces over the body shape (`op.inflate(torso, 0.02)` cut to the garment's
+  region with `intersect`), in their own colours: a smock, shorts, boots as rounded cylinders.
+- **Props:** rims and handles are coils, lids are skins, and the whole thing gets `floor: 0`.
