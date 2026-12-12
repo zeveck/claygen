@@ -3,7 +3,7 @@
   "claygenVersion": "2026.12.12",
   "createdAt": "2026-12-12T04:54:58.270Z",
   "model": {
-    "file": "models/snail.model.js",
+    "file": "../../../models/snail.model.js",
     "sha1": "a7e33c769297dd11f76ba1d250d6a7be8c35330f"
   },
   "detail": 1,
@@ -99,7 +99,7 @@
       "loop": true
     }
   ],
-  "reference": "concepts/snail.png",
+  "reference": "../../../concepts/snail.png",
   "look": {
     "light": "studio",
     "backdrop": 15654080

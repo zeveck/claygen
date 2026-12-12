@@ -91,12 +91,15 @@ function folderFor(opts, name, modelFile) {
   for (let v = 1; v < 1000; v++) {
     const n = v === 1 ? name : `${name}-v${v}`, dir = path.join(root, n), j = readJson(path.join(dir, "claygen.json"));
     if (!fs.existsSync(dir)) return { name: n, dir };
-    if (j && j.model && (path.resolve(j.model.file) === path.resolve(modelFile) || path.resolve(modelFile) === path.join(dir, "source", path.basename(modelFile)) || j.model.sha1 === sha1Of(modelFile))) return { name: n, dir };
+    if (j && j.model && (stored(dir, j.model.file).includes(path.resolve(modelFile)) || path.resolve(modelFile) === path.join(dir, "source", path.basename(modelFile)) || j.model.sha1 === sha1Of(modelFile))) return { name: n, dir };
   }
   throw new ClaygenError(`Too many versions of ${name}.`);
 }
 
-const rel = (f) => (f ? path.relative(process.cwd(), f).split(path.sep).join("/") || "." : f);
+// Paths in claygen.json are relative to the model's own folder, so they hold wherever claygen runs from
+// and carry no one's home folder. Records from 2026.12.12 were relative to where it ran: try that too.
+const rel = (dir, f) => (f ? path.relative(dir, f).split(path.sep).join("/") || "." : f);
+const stored = (dir, f) => (f ? [path.resolve(dir, f), path.resolve(f)] : []);
 function sha1Of(f) { return crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex"); }
 
 function resolveTarget(opts, target) {
@@ -223,7 +226,7 @@ async function cmdMake(opts) {
   fs.writeFileSync(plan.glb, glb);
   fs.copyFileSync(abs, path.join(dir, "source", path.basename(abs)));
   const sha1 = sha1Of(abs);
-  const record = { name: folder, claygenVersion: VERSION, createdAt: new Date().toISOString(), model: { file: rel(abs), sha1 }, detail: detailScale, ...info, reference: reference ? rel(reference) : null, creditsUsed: 0 };
+  const record = { name: folder, claygenVersion: VERSION, createdAt: new Date().toISOString(), model: { file: rel(dir, abs), sha1 }, detail: detailScale, ...info, reference: reference ? rel(dir, reference) : null, creditsUsed: 0 };
   if (reference && !fs.existsSync(reference)) record.warnings.push(`the reference picture wasn't found: ${reference}`);
   fs.writeFileSync(plan.json, `${JSON.stringify(record, null, 2)}\n`);   // written first, so a stopped preview leaves a whole model
   if (!opts["no-preview"]) {
@@ -240,7 +243,8 @@ async function cmdPreview(opts) {
   const out = path.join(t.dir, "preview", "sheet.png");
   if (opts["dry-run"]) return { success: true, dryRun: true, glb: t.file, sheet: out };
   const clips = opts.clips ? opts.clips.split(",") : null;
-  const reference = opts.reference ? path.resolve(opts.reference) : t.info && t.info.reference;
+  const reference = opts.reference ? path.resolve(opts.reference)
+    : t.info && t.info.reference ? stored(t.dir, t.info.reference).find((f) => fs.existsSync(f)) || null : null;
   const state = await makeSheet(t.file, out, { reference, clips, light: opts.light || (t.info && t.info.look && t.info.look.light) });
   return { success: true, glb: t.file, sheet: out, clips: state.clips };
 }

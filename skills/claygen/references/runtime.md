@@ -89,12 +89,16 @@ function tick(dt) {
   action from 0, so passing `clock.t` would start a looping clip mid-cycle and end a one-shot at once.
 - **Seek with `seekClip`**, not `mixer.setTime` alone: three.js pauses a one-shot once it ends, and
   `setTime` would then show its first pose for good. `seekClip` un-pauses it and seeks no further than
-  its end, so it holds its last pose.
+  its end, so it holds its last pose. Tell when a one-shot is done by its time
+  (`clock.t - since >= clip.duration`), not by the mixer's `finished` event, which fires again on
+  every seek past the end.
 - One-shot clips (`hit`, `die`) have `clip.userData.loop` false; `play()` above plays them once and
   holds the last frame. `clip.userData.frames` is a clip's number of frames.
 - Held items go on the `RightHand` and `LeftHand` nodes (`gltf.scene.getObjectByName('RightHand')`),
   hats on `HeadTop`. The model is scaled by its root node, so add items to those nodes in the
   model's own units, or undo the root's scale on a holder group.
+- `applyClay` works on one model or a whole scene of them (each model goes by its own clips), and
+  calling it again rebuilds the same clay. Clay made in code with `clay()`, and the set's, is left alone.
 - `applyClay` once per loaded model, then `clone()` (or `SkeletonUtils.clone`) for more copies: clones
   share the clay materials, so a crowd costs no more to boil than one.
 - For tests and play-tests: `clock.set(seconds)` jumps straight to a time.

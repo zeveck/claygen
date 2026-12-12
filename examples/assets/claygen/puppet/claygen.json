@@ -3,7 +3,7 @@
   "claygenVersion": "2026.12.12",
   "createdAt": "2026-12-12T04:55:00.449Z",
   "model": {
-    "file": "models/puppet.model.js",
+    "file": "../../../models/puppet.model.js",
     "sha1": "e01e4867a5e647b167c8204a86227012ef995164"
   },
   "detail": 1,
@@ -151,7 +151,7 @@
       "loop": true
     }
   ],
-  "reference": "concepts/puppet.png",
+  "reference": "../../../concepts/puppet.png",
   "look": {
     "light": "studio",
     "backdrop": 15654080

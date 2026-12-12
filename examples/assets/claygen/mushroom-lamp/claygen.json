@@ -3,7 +3,7 @@
   "claygenVersion": "2026.12.12",
   "createdAt": "2026-12-12T04:54:59.172Z",
   "model": {
-    "file": "models/mushroom-lamp.model.js",
+    "file": "../../../models/mushroom-lamp.model.js",
     "sha1": "fcbcb8351ded02a4d0e362b423128366aa2739e1"
   },
   "detail": 1,
@@ -60,7 +60,7 @@
       "loop": true
     }
   ],
-  "reference": "concepts/mushroom-lamp.png",
+  "reference": "../../../concepts/mushroom-lamp.png",
   "look": {
     "light": "studio",
     "backdrop": 15654080

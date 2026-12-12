@@ -325,17 +325,25 @@ export function applyClay(root, opts = {}) {
   // A model with no moves is part of the set. A real set isn't re-touched between frames the way a puppet is,
   // so it boils a quarter as much. { still: true } says so for any model (one made before claygen counted
   // clips, or a puppet used as set dressing); { still: false } boils it fully; { boil } sets the amount.
+  // Each mesh goes by the claygen model it belongs to, so one call can cover a whole scene of them.
   const { still: stillOpt, ...matOpts } = opts;
-  let info = null;
-  root.traverse((o) => { if (!info && o.userData?.claygen?.clips != null) info = o.userData.claygen; });
-  const still = stillOpt ?? (info ? info.clips === 0 : false);
+  const stillOf = (o) => {
+    if (stillOpt != null) return stillOpt;
+    for (let p = o; p; p = p.parent) { const c = p.userData?.claygen; if (c && c.clips != null) return c.clips === 0; }
+    return false;
+  };
   const made = new Map();
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
+    const still = stillOf(o);
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const out = mats.map((m) => {
-      if (made.has(m)) return made.get(m);
+      // The kit's own clay (claySet's backdrop and mat, clay() pieces made in code) is left as it is.
+      if (m.userData?.clay && !m.userData?.claygen) return m;
+      const key = `${m.uuid}:${still}`;
+      if (made.has(key)) return made.get(key);
+      // A material clayed before keeps its claygen settings, so applying clay again rebuilds the same thing.
       const cg = m.userData?.claygen || {};
       let n;
       if (cg.kind === 'bead') n = bead(m.color.clone(), { gloss: cg.gloss ?? 1 });
@@ -347,8 +355,13 @@ export function applyClay(root, opts = {}) {
         if (glow != null) { n.emissive.set(glow); n.emissiveIntensity = glowStrength ?? 1; }
         else if (m.emissive && m.emissive.getHex() !== 0) { n.emissive.copy(m.emissive); n.emissiveIntensity = m.emissiveIntensity ?? 1; n.emissiveMap = m.emissiveMap || null; }
         if (m.map) { n.map = m.map; n.needsUpdate = true; }
+        // Glass and cut-out leaves stay see-through.
+        if (m.transparent || m.alphaTest > 0 || m.alphaMap) {
+          Object.assign(n, { transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, alphaMap: m.alphaMap || null, depthWrite: m.depthWrite });
+          n.needsUpdate = true;
+        }
       }
-      n.name = m.name; made.set(m, n); return n;
+      n.name = m.name; n.userData.claygen = cg; made.set(key, n); return n;
     });
     o.material = Array.isArray(o.material) ? out : out[0];
   });

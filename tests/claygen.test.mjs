@@ -227,6 +227,44 @@ test('applyClay: puppets boil, a model with no moves (the set) boils a quarter a
   assert.deepEqual(out.chosen, [0], 'an explicit boil wins');
 });
 
+test('applyClay: again gives the same clay, a group goes model by model, glass stays clear', async () => {
+  const dir = kitDir();
+  const ball = { meta: { name: 'ball' }, build: ({ sd, piece, root }) => { root.part('body').add(piece(sd.sphere(0, 0.5, 0, 0.5), 0xcc9966, { detail: 20, material: { shine: 0.9 } })); } };
+  fs.writeFileSync(path.join(dir, 'blob.glb'), (await bake(blob, { height: 0.5 })).glb);
+  fs.writeFileSync(path.join(dir, 'ball.glb'), (await bake(ball, { height: 4 })).glb);
+  fs.writeFileSync(path.join(dir, 'again.mjs'), `
+    import fs from 'node:fs';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { applyClay, clay } from './kit/clay.js';
+    const load = (f) => new Promise((ok, no) => { const b = fs.readFileSync(f); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', (g) => ok(g.scene), no); });
+    const look = (root) => { const out = []; root.traverse((o) => { if (o.isMesh) { const m = o.material; out.push([m.userData.clay ? 'clay' : 'bead', +m.roughness.toFixed(3), m.userData.clay ? m.userData.clay.uClayBoil.value : null]); } }); return JSON.stringify(out.sort()); };
+    const blob = await load('blob.glb'), ball = await load('ball.glb');
+    applyClay(blob); applyClay(ball);
+    const once = { blob: look(blob), ball: look(ball) };
+    applyClay(blob); applyClay(ball, { still: true });
+    const twice = { blob: look(blob), ball: look(ball) };
+    // A whole scene in one call, puppet and prop in either order, with the kit's own clay in it.
+    const scene1 = new THREE.Group(), p1 = await load('blob.glb'), s1 = await load('ball.glb'); scene1.add(s1, p1);
+    const mat = new THREE.Mesh(new THREE.PlaneGeometry(), clay(0x884422, { boil: 0 })); scene1.add(mat);
+    applyClay(scene1);
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xddeeff, transparent: true, opacity: 0.2, depthWrite: false });
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(), glassMat); applyClay(glass);
+    console.log(JSON.stringify({ once, twice, puppetInScene: look(p1), propInScene: look(s1), kitMat: mat.material.userData.clay.uClayBoil.value,
+      glass: [glass.material.transparent, glass.material.opacity, glass.material.depthWrite, !!glass.material.userData.clay] }));`);
+  const r = spawnSync(process.execPath, ['again.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const out = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  assert.ok(out.once, r.stderr);
+  assert.match(out.once.blob, /"bead"/, 'the blob has bead eyes');
+  assert.equal(out.twice.blob, out.once.blob, 'clayed again: bead eyes stay beads, every piece keeps its settings');
+  assert.equal(out.twice.ball, out.once.ball, 'a prop asked to be still again is the same still prop');
+  assert.equal(out.puppetInScene, out.once.blob, 'in a scene, the puppet boils as a puppet');
+  assert.equal(out.propInScene, out.once.ball, 'and the prop as part of the set');
+  assert.equal(out.kitMat, 0, "the kit's own clay is left alone");
+  assert.deepEqual(out.glass, [true, 0.2, false, true], 'glass becomes clay and stays see-through');
+});
+
 test('the lens skips its blur passes at blur 0, and keeps the vignette and grain (#8)', () => {
   const dir = kitDir();
   fs.writeFileSync(path.join(dir, 'lens.mjs'), `
@@ -307,6 +345,22 @@ test('CLI: make writes the GLB, the record and the model; remakes reuse their fo
   // A preview needs the browser; without playwright-cli on the PATH it says so plainly.
   const p = cli(['preview', 'blob', '--dir', 'out'], dir);
   assert.equal(p.json.success, false); assert.match(p.json.error, /playwright-cli/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('CLI: an edited model remade from another folder keeps its folder; paths are kept relative to it', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'clay')); fs.mkdirSync(path.join(dir, 'sub'));
+  fs.copyFileSync(path.join(FIX, 'blob.model.js'), path.join(dir, 'clay/blob.model.js'));
+  const a = cli(['make', 'clay/blob.model.js', '--dir', 'out', '--no-preview', '--reference', 'clay/blob.png'], dir);
+  assert.equal(a.json.success, true, a.stdout + a.stderr);
+  const rec = JSON.parse(fs.readFileSync(path.join(dir, 'out/blob/claygen.json'), 'utf8'));
+  assert.equal(rec.model.file, '../../clay/blob.model.js', 'relative to the model folder, never anyone\'s home folder');
+  assert.equal(rec.reference, '../../clay/blob.png');
+  // Edit it, then remake it from somewhere else: the same folder, not blob-v2.
+  fs.appendFileSync(path.join(dir, 'clay/blob.model.js'), '\n// a little bigger nose\n');
+  const b = cli(['make', '../clay/blob.model.js', '--dir', '../out', '--no-preview'], path.join(dir, 'sub'));
+  assert.equal(b.json.name, 'blob', b.stdout + b.stderr);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.12.4
+
+- `applyClay` can be called again (a phone setting, a model added to a stage) and gives the same
+  clay: bead eyes stay glossy and each piece keeps its own settings. One call over a whole scene
+  treats each model by its own moves, leaves clay made in code alone, and keeps glass see-through.
+- Remaking an edited model from another folder reuses its folder instead of making a `-v2`, and the
+  preview finds its concept picture from anywhere: `claygen.json` keeps its paths relative to the
+  model's folder.
+- runtime.md: tell when a one-off move is done by its time, not three.js's `finished` event.
+
 ## v2026.12.12.3
 
 - The set stays still while the puppets boil. A model with no moves (a tree, a door, a lamp) now
