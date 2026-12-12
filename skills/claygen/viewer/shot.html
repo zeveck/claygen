@@ -30,12 +30,15 @@ try {
     clip = gltf.animations.find((c) => c.name === clipName);
     if (!clip) throw new Error(`no clip ${clipName}; it has ${gltf.animations.map((c) => c.name).join(', ') || 'none'}`);
     fps = clip.userData?.fps || 12;
-    mixer = new THREE.AnimationMixer(gltf.scene); mixer.clipAction(clip).play();
+    mixer = new THREE.AnimationMixer(gltf.scene);
+    const action = mixer.clipAction(clip);
+    if (!clip.userData?.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+    action.play();
   }
   // Make room for the move: the highest point over the frames being shot.
   let top = 1;
   if (mixer) {
-    const n = Math.round(clip.duration * fps) + 1, list = q.get('frames') === 'all' ? [...Array(n).keys()] : [num('frame', 0)];
+    const n = clip.userData?.frames ?? Math.round(clip.duration * fps) + 1, list = q.get('frames') === 'all' ? [...Array(n).keys()] : [num('frame', 0)];
     for (const f of list) { mixer.setTime(f / fps + 1e-4); top = Math.max(top, new THREE.Box3().setFromObject(g).max.y); }
   }
   const k = Math.max(1, (top + 0.08) / 1.08), tg = vec('target', [0, 0.52, 0]);
@@ -57,7 +60,7 @@ try {
   const t0 = performance.now();
   if (q.get('frames') === 'all') {
     if (!clip) throw new Error('frames=all needs a clip');
-    const n = Math.round(clip.duration * fps) + 1;
+    const n = clip.userData?.frames ?? Math.round(clip.duration * fps) + 1;
     window.claygenFrames = [];
     for (let f = 0; f < n; f++) { shoot(f); window.claygenFrames.push(out.toDataURL('image/png')); }
     res.frames = n; res.fps = fps;

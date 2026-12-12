@@ -1,7 +1,7 @@
 {
   "name": "snail",
   "claygenVersion": "2026.12.12",
-  "createdAt": "2026-12-12T04:20:33.921Z",
+  "createdAt": "2026-12-12T04:36:16.568Z",
   "model": {
     "file": "/home/vscode/src/claygen/examples/models/snail.model.js",
     "sha1": "a7e33c769297dd11f76ba1d250d6a7be8c35330f"
@@ -30,8 +30,8 @@
       "parent": "body",
       "pivot": [
         0,
-        0.16,
-        -0.12
+        0.0195,
+        -0.0147
       ],
       "pieces": 2
     },
@@ -40,8 +40,8 @@
       "parent": "body",
       "pivot": [
         0,
-        0.14,
-        0.26
+        0.0171,
+        0.0317
       ],
       "pieces": 1
     },
@@ -49,9 +49,9 @@
       "name": "stalkL",
       "parent": "head",
       "pivot": [
-        0.07,
-        0.7,
-        0.32
+        0.0085,
+        0.0855,
+        0.0391
       ],
       "pieces": 2
     },
@@ -59,9 +59,9 @@
       "name": "stalkR",
       "parent": "head",
       "pivot": [
-        -0.07,
-        0.7,
-        0.32
+        -0.0085,
+        0.0855,
+        0.0391
       ],
       "pieces": 2
     },
@@ -70,8 +70,8 @@
       "parent": "head",
       "pivot": [
         0,
-        0.72,
-        0.34
+        0.0879,
+        0.0415
       ],
       "pieces": 0,
       "attach": true
@@ -104,7 +104,7 @@
     "light": "studio",
     "backdrop": 15654080
   },
-  "buildSeconds": 0.79,
+  "buildSeconds": 0.63,
   "warnings": [],
   "notes": [],
   "creditsUsed": 0

@@ -42,8 +42,9 @@ Ask the user questions in plain words in your reply. Never use a question tool.
    description alone. See `references/concepts.md` for the prompt that works.
 3. **Write the model file** (`references/modelling.md`): parts with pivots, pieces of one colour
    each, bead eyes, poses and clips. Model it about 1 unit tall, standing on y = 0, facing +Z.
-4. **Make it:** `node ${CLAUDE_SKILL_DIR}/claygen.cjs make clay/pooh.model.js --height 0.35`.
-   Use `--draft` while iterating: half the detail, a quarter of the triangles, faster.
+4. **Make it:** `node ${CLAUDE_SKILL_DIR}/claygen.cjs make clay/bear.model.js --height 0.35`.
+   Use `--draft` while iterating: half the detail, a quarter of the triangles, faster. A make with
+   its preview takes up to a minute or two: give the command a time limit of 5 minutes.
 5. **Look at `preview/sheet.png`** with the Read tool, and at the JSON `warnings`. Crop and zoom
    into the face and joins (python3 with PIL). Check every item of the checklist below.
 6. **Fix the biggest problems and make it again.** Expect five or six rounds for a character. The
@@ -113,16 +114,16 @@ one browser and always closes it. Keep previews small while iterating.
 ## Files
 
 ```
-assets/claygen/pooh/
-  pooh.glb            stands on y = 0, faces +Z, in meters; a node per part, clips on twos
+assets/claygen/bear/
+  bear.glb            stands on y = 0, faces +Z, in meters; a node per part, clips on twos
   claygen.json        what was made: height, size, parts, poses, clips, triangles, warnings
   preview/sheet.png   four views with the height and a +Z arrow, the reference, a row per clip
   source/             a copy of the model file, so it can be made again
   renders/            stills and loops from render
 ```
 
-Making the same model file again replaces its own folder; claygen never overwrites a folder made
-from anything else (that becomes `pooh-v2`).
+Making the same model file again (or its copy in `source/`) replaces its own folder; claygen never overwrites a folder made
+from anything else (that becomes `bear-v2`).
 
 ## References (read when needed)
 

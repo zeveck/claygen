@@ -45,11 +45,21 @@ make a realistic model look sculpted.
 ```js
 const clock = new StopClock({ fps: 12 });      // 12 = on twos; 24 = on ones; 8 = rough
 const mixer = new THREE.AnimationMixer(gltf.scene);
-let current = mixer.clipAction(gltf.animations.find((c) => c.name === 'idle')).play();
+const clip = (name) => gltf.animations.find((c) => c.name === name);
+let action = null, since = 0;
+
+function play(name) {                          // call this inside the clock.tick branch below
+  if (action) action.stop();                   // no crossfade: a clean switch on a frame boundary
+  action = mixer.clipAction(clip(name));
+  if (!clip(name).userData.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+  action.reset().play();
+  since = clock.t;                             // the clip starts now
+}
 
 function tick(dt) {
-  if (clock.tick(dt)) {                        // a new stop-motion frame: the boil moves on by itself
-    mixer.setTime(clock.t);                    // clips are stepped already; this keeps them in time
+  if (clock.tick(dt)) {                        // a new stop-motion frame (the boil moves on by itself)
+    if (!action) play('idle');
+    mixer.setTime(clock.t - since);            // time since this clip started: loops cycle, one-shots stop
   }
   // Move the character, the camera and everything the player controls every frame as usual:
   // only the puppet's poses and the boil step on twos.
@@ -59,13 +69,16 @@ function tick(dt) {
 
 - **Render every frame.** Input, movement and the camera stay smooth; the clay steps on twos.
 - **Switch clips on a frame boundary, with no crossfade.** A crossfade blends two stepped clips
-  into smooth motion, which loses the stop-motion look. Stop the old action and play the new one
-  inside `if (clock.tick(dt))`.
-- One-shot clips (`hit`, `die`) aren't marked as loops (`clip.userData.loop` is false): play them with
-  `setLoop(THREE.LoopOnce)` and `clampWhenFinished = true`.
+  into smooth motion, which loses the stop-motion look. Call `play()` inside the `clock.tick` branch.
+- **Seek with the time since the clip started**, not the clock's own time: `setTime` restarts every
+  action from 0, so passing `clock.t` would start a looping clip mid-cycle and end a one-shot at once.
+- One-shot clips (`hit`, `die`) have `clip.userData.loop` false; `play()` above plays them once and
+  holds the last frame. `clip.userData.frames` is a clip's number of frames.
 - Held items go on the `RightHand` and `LeftHand` nodes (`gltf.scene.getObjectByName('RightHand')`),
   hats on `HeadTop`. The model is scaled by its root node, so add items to those nodes in the
   model's own units, or undo the root's scale on a holder group.
+- `applyClay` once per loaded model, then `clone()` (or `SkeletonUtils.clone`) for more copies: clones
+  share the clay materials, so a crowd costs no more to boil than one.
 - For tests and play-tests: `clock.set(seconds)` jumps straight to a time.
 
 ## The set and the lens

@@ -78,7 +78,7 @@ five or six rounds.
 
 ## Options
 
-| Option | What it does |
+| Command or option | What it does |
 |---|---|
 | `make <model.js>` | Sculpt a model file into a 3D file and a preview sheet |
 | `preview <name>` | Make the preview sheet again |
@@ -117,7 +117,8 @@ claygen learned its look from **[claymation](https://github.com/fournarin/clayma
 Narinthon Yangngam (MIT License), which showed that convincing clay can be made entirely in
 three.js code. claygen's clay surface, set, lens and sculpting core are adapted from claymation's
 `claykit.js` and `claypost.js`, and its checklist and many of its modelling lessons from
-claymation's `SKILL.md`; each adapted file says so and keeps claymation's MIT notice.
+claymation's `SKILL.md`. Each adapted file says so, and claymation's licence is in
+`skills/claygen/kit/LICENSE-claymation.txt`, which travels with the kit into games.
 
 The signed-distance shapes and smooth blend are Inigo Quilez's widely used formulas
 (iquilezles.org). 3D rendering uses [three.js](https://threejs.org) (MIT License), included in

@@ -4,6 +4,7 @@
 // field (so pieces melt smoothly), and contact shading worked out from the field and baked into
 // vertex colours. Adapted from claymation's claykit.js sculpt() and occlusion():
 //   claymation, Copyright (c) 2026 Narinthon Yangngam, MIT License, github.com/fournarin/claymation
+//   The full licence is in ../kit/LICENSE-claymation.txt.
 
 import { handmade, boxes } from './shapes.js';
 

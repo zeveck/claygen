@@ -9,6 +9,7 @@
 // (iquilezles.org/articles/distfunctions). The selection, the coil, spiral, skin and handmade
 // operators, and the hash noise follow claymation's claykit.js:
 //   claymation, Copyright (c) 2026 Narinthon Yangngam, MIT License, github.com/fournarin/claymation
+//   The full licence is in ../kit/LICENSE-claymation.txt.
 
 const box = (f, b) => { f.box = b; return f; };
 const around = (cx, cy, cz, rx, ry, rz) => [cx - rx, cy - ry, cz - rz, cx + rx, cy + ry, cz + rz];

@@ -139,8 +139,16 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
   const clipInfo = [];
   if (Object.keys(clips).length) J.animations = [];
   for (const [cname, clip] of Object.entries(clips)) {
+    if (!Array.isArray(clip.keys) || clip.keys.length < 2) throw new Error(`clip ${cname} needs at least two keys`);
+    for (const k of clip.keys) for (const part of Object.keys(k[1] === 'rest' ? {} : poses[k[1]] || {})) {
+      if (!parts.some((p) => p.name === part)) warnings.push(`pose ${k[1]} names a part that doesn't exist: ${part}`);
+    }
     const frames = sampleClip(clip, poses);
-    const times = new Float32Array(frames.map((f) => f.time));
+    // A loop gets a closing key equal to its first frame, so its length is whole frames and its last
+    // frame is held for its full time. Times are written a hair early, so a player that seeks to
+    // exactly frame / fps (rounded in 32-bit floats) always lands on that frame.
+    if (clip.loop) frames.push({ time: frames.length / (clip.fps || 12), pose: frames[0].pose });
+    const times = new Float32Array(frames.map((f, i) => (i === 0 ? 0 : f.time - 1e-4)));
     const input = B.accessor(times, 'SCALAR', { min: [times[0]], max: [times[times.length - 1]] });
     const channels = [], samplers = [];
     const add = (node, path, values, type) => {
@@ -162,8 +170,9 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
       add(nodeOf.get(p), 'rotation', r, 'VEC4');
       if (clayNodeOf.has(p)) add(clayNodeOf.get(p), 'scale', s, 'VEC3');
     }
-    J.animations.push({ name: cname, channels, samplers, extras: { loop: !!clip.loop, fps: clip.fps || 12 } });
-    clipInfo.push({ name: cname, fps: clip.fps || 12, frames: frames.length, seconds: +(frames.length / (clip.fps || 12)).toFixed(3), loop: !!clip.loop });
+    J.animations.push({ name: cname, channels, samplers, extras: { loop: !!clip.loop, fps: clip.fps || 12, frames: clip.loop ? frames.length - 1 : frames.length } });
+    const shown = clip.loop ? frames.length - 1 : frames.length;
+    clipInfo.push({ name: cname, fps: clip.fps || 12, frames: shown, seconds: +(shown / (clip.fps || 12)).toFixed(3), loop: !!clip.loop });
     if (clip.loop) {
       const first = clip.keys[0][1], last = clip.keys[clip.keys.length - 1][1];
       if (first !== last) warnings.push(`clip ${cname} loops, but ends on ${last} and starts on ${first}: it will jump`);
@@ -176,7 +185,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     height: +(tall * scale).toFixed(4),
     size: { width: +((mx[0] - mn[0]) * scale).toFixed(4), height: +(tall * scale).toFixed(4), depth: +((mx[2] - mn[2]) * scale).toFixed(4) },
     triangles,
-    parts: parts.map((p) => ({ name: p.name, parent: p.parent ? p.parent.name : null, pivot: p.at.map((v) => +(v * scale).toFixed(4)), pieces: p.pieces.length, ...(p.socket ? { attach: true } : {}) })).filter((p) => p.name !== 'root' || p.pieces),
+    parts: parts.map((p) => ({ name: p.name, parent: p.parent ? p.parent.name : null, pivot: p.at.map((v) => +(v * scale).toFixed(4)), pieces: p.pieces.length, ...(p.socket ? { attach: true } : {}) })).filter((p) => p.name !== 'root' || p.pieces > 0),
     poses: Object.keys(poses),
     clips: clipInfo,
     reference: meta.reference || null,

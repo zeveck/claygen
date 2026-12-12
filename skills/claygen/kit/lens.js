@@ -2,7 +2,7 @@
 // foreground and background going soft (tilt-shift), a little vignette and fine film grain.
 // Part of claygen's kit. Adapted from claymation's claypost.js:
 //   claymation, Copyright (c) 2026 Narinthon Yangngam, MIT License, github.com/fournarin/claymation
-//   (the MIT permission notice is in clay.js and in the README).
+//   The full licence is in LICENSE-claymation.txt beside this file.
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';

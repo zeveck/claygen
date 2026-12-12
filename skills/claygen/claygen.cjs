@@ -55,11 +55,13 @@ const emit = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
 function parseArgs(argv) {
   const opts = { _: [] };
   const flags = new Set(["draft", "no-preview", "loop", "dry-run", "version", "help"]);
+  const valued = new Set(["dir", "name", "height", "detail", "reference", "clips", "clip", "still", "size", "light", "turn", "out"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { opts._.push(a); continue; }
     const key = a.slice(2);
     if (flags.has(key)) { opts[key] = true; continue; }
+    if (!valued.has(key)) throw new ClaygenError(`Unknown option --${key}. Run --help for the list.`);
     const v = argv[i + 1];
     if (v === undefined || v.startsWith("--")) {
       if (key === "still") { opts.still = "0"; continue; }
@@ -89,10 +91,12 @@ function folderFor(opts, name, modelFile) {
   for (let v = 1; v < 1000; v++) {
     const n = v === 1 ? name : `${name}-v${v}`, dir = path.join(root, n), j = readJson(path.join(dir, "claygen.json"));
     if (!fs.existsSync(dir)) return { name: n, dir };
-    if (j && j.model && path.resolve(j.model.file) === path.resolve(modelFile)) return { name: n, dir };
+    if (j && j.model && (path.resolve(j.model.file) === path.resolve(modelFile) || path.resolve(modelFile) === path.join(dir, "source", path.basename(modelFile)) || j.model.sha1 === sha1Of(modelFile))) return { name: n, dir };
   }
   throw new ClaygenError(`Too many versions of ${name}.`);
 }
+
+function sha1Of(f) { return crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex"); }
 
 function resolveTarget(opts, target) {
   if (!target) throw new ClaygenError("Name a model or a .glb file.");
@@ -131,7 +135,7 @@ function serve(files) {
 
 function playwright(args, cwd) {
   return new Promise((ok, fail) => {
-    execFile("playwright-cli", args, { encoding: "utf8", timeout: 300000, maxBuffer: 256 * 1024 * 1024, cwd }, (err, stdout, stderr) => {
+    execFile("playwright-cli", args, { encoding: "utf8", timeout: 120000, maxBuffer: 256 * 1024 * 1024, cwd }, (err, stdout, stderr) => {
       if (err && err.code === "ENOENT") { fail(new ClaygenError("Previews and renders need playwright-cli: npm install -g @playwright/cli, then npx playwright install chromium. Use --no-preview to skip.")); return; }
       ok(`${stdout || ""}${stderr || ""}`);
     });
@@ -140,12 +144,15 @@ function playwright(args, cwd) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Open a page, wait for window[flag], optionally screenshot a canvas, and always close the browser.
-async function inBrowser(page, files, flag, { screenshot = null, evalToFile = null, wait = 300 } = {}) {
+async function inBrowser(page, files, flag, { screenshot = null, evalToFile = null, wait = 180 } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "claygen-"));
   const config = path.join(tmp, "cli.config.json");
   fs.writeFileSync(config, JSON.stringify({ browser: { browserName: "chromium", launchOptions: { headless: true, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] } }, outputDir: tmp }));
   const server = await serve(files);
   const session = `-s=claygen-${process.pid}`;
+  // If claygen is stopped (Ctrl-C, or a tool's time limit), close its browser on the way out.
+  const bail = () => { try { execFileSync("playwright-cli", [session, "close"], { stdio: "ignore", timeout: 15000, cwd: tmp }); } catch {} process.exit(130); };
+  process.once("SIGINT", bail); process.once("SIGTERM", bail);
   try {
     const url = `http://127.0.0.1:${server.address().port}/${page}`;
     const opened = await playwright([session, "open", url, "--config", config], tmp);
@@ -172,6 +179,7 @@ async function inBrowser(page, files, flag, { screenshot = null, evalToFile = nu
     }
     return state;
   } finally {
+    process.removeListener("SIGINT", bail); process.removeListener("SIGTERM", bail);
     await playwright([session, "close"], tmp).catch(() => {});
     server.close();
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -213,9 +221,10 @@ async function cmdMake(opts) {
   fs.mkdirSync(path.join(dir, "source"), { recursive: true });
   fs.writeFileSync(plan.glb, glb);
   fs.copyFileSync(abs, path.join(dir, "source", path.basename(abs)));
-  const sha1 = crypto.createHash("sha1").update(fs.readFileSync(abs)).digest("hex");
+  const sha1 = sha1Of(abs);
   const record = { name: folder, claygenVersion: VERSION, createdAt: new Date().toISOString(), model: { file: abs, sha1 }, detail: detailScale, ...info, reference: reference || null, creditsUsed: 0 };
   if (reference && !fs.existsSync(reference)) record.warnings.push(`the reference picture wasn't found: ${reference}`);
+  fs.writeFileSync(plan.json, `${JSON.stringify(record, null, 2)}\n`);   // written first, so a stopped preview leaves a whole model
   if (!opts["no-preview"]) {
     say("claygen: rendering the preview sheet...");
     try { await makeSheet(plan.glb, plan.sheet, { reference, light: info.look.light }); }
@@ -284,7 +293,7 @@ async function cmdKit(opts) {
   const copies = [["kit", "kit"], ["vendor", "three"]];
   if (opts["dry-run"]) return { success: true, dryRun: true, into: out, folders: copies.map((c) => c[1]) };
   for (const [from, to] of copies) fs.cpSync(path.join(SKILL_DIR, from), path.join(out, to), { recursive: true });
-  return { success: true, into: out, kit: path.join(out, "kit"), three: path.join(out, "three"), importMap: { three: `./${path.relative(process.cwd(), path.join(out, "three", "three.module.js")).split(path.sep).join("/")}`, "three/addons/": `./${path.relative(process.cwd(), path.join(out, "three", "addons")).split(path.sep).join("/")}/` } };
+  return { success: true, into: out, kit: path.join(out, "kit"), three: path.join(out, "three"), note: "Point the page's import map at three/three.module.js and three/addons/, relative to the page (see references/runtime.md)." };
 }
 
 async function main() {

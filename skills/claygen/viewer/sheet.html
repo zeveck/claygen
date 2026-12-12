@@ -68,8 +68,10 @@ try {
   const mixer = new THREE.AnimationMixer(gltf.scene);
   holder.rotation.y = -0.45; arrow.visible = false;
   clips.forEach((clip, r) => {
-    mixer.stopAllAction(); const action = mixer.clipAction(clip); action.reset().play();
-    const fps = clip.userData?.fps || 12, frames = Math.round(clip.duration * fps) + 1;
+    mixer.stopAllAction(); const action = mixer.clipAction(clip);
+    if (!clip.userData?.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+    action.reset().play();
+    const fps = clip.userData?.fps || 12, frames = clip.userData?.frames ?? Math.round(clip.duration * fps) + 1;
     // Frame the whole move: a hop that rises above the rest pose stays in the picture.
     let top = 1;
     for (let f = 0; f < frames; f++) { mixer.setTime(f / fps + 1e-4); top = Math.max(top, new THREE.Box3().setFromObject(holder).max.y); }

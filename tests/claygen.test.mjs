@@ -119,6 +119,10 @@ test('the GLB loads in three.js with its clay settings, clips on twos and loops'
         minY: box.min.y, maxY: box.max.y, extras: g.scene.userData.claygen,
         clips: g.animations.map((c) => c.name), loop: hop.userData.loop, discrete: hop.tracks.every((t) => t.getInterpolation() === THREE.InterpolateDiscrete),
         hand: !!g.scene.getObjectByName('HeadTop'),
+        // Play hop the way runtime.md says: seek to whole frames, see which pose each one shows.
+        hopY: (() => { const m = new THREE.AnimationMixer(g.scene); m.clipAction(hop).play(); const body = g.scene.getObjectByName('body'), out = [];
+          for (let f = 0; f < 14; f++) { m.setTime(f / 12); out.push(+body.position.y.toFixed(4)); } return out; })(),
+        hopFrames: hop.userData.frames, hopDuration: hop.duration,
       }));
     }, (e) => { console.log(JSON.stringify({ error: String(e) })); });`);
   const r = spawnSync(process.execPath, ['load.mjs'], { cwd: dir, encoding: 'utf8' });
@@ -133,6 +137,16 @@ test('the GLB loads in three.js with its clay settings, clips on twos and loops'
   assert.equal(out.loop, true);
   assert.ok(out.discrete, 'clips are STEP, played as InterpolateDiscrete: on twos in any engine');
   assert.ok(out.hand);
+  // Every frame shows once, in order, the loop's last frame included, then it wraps to frame 0.
+  const { sampleClip } = await import(pathToFileURL(path.join(SKILL, 'lib/puppet.js')).href);
+  const { poses, clips } = blob.build({ sd, op, piece: () => ({ kind: 'clay' }), bead: () => ({ kind: 'bead' }), root: { part: () => ({ add() {}, part() { return this; }, attach() {} }) } });
+  const want = sampleClip(clips.hop, poses).map((f) => f.pose.body?.move?.[1] || 0);
+  assert.equal(out.hopFrames, 12);
+  assert.ok(Math.abs(out.hopDuration - 1) < 0.001, `a 12-frame loop lasts 1 s (${out.hopDuration})`);
+  // Same shape as the sampled poses (the GLB is scaled to its height, so compare relative heights).
+  const k = Math.max(...out.hopY.slice(0, 12)) / Math.max(...want);
+  out.hopY.slice(0, 12).forEach((y, f) => assert.ok(Math.abs(y - want[f] * k) < 1e-3, `frame ${f}: ${y} vs ${want[f] * k} (${out.hopY})`));
+  assert.equal(out.hopY[12], out.hopY[0], 'frame 12 wraps to frame 0');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -181,7 +195,7 @@ test('CLI: make writes the GLB, the record and the model; remakes reuse their fo
   assert.ok(fs.existsSync(path.join(dir, 'out/blob/source/blob.model.js')));
   const again = cli(['make', path.join(FIX, 'blob.model.js'), '--dir', 'out', '--no-preview'], dir);
   assert.equal(again.json.name, 'blob');
-  fs.copyFileSync(path.join(FIX, 'blob.model.js'), path.join(dir, 'other.model.js'));
+  fs.writeFileSync(path.join(dir, 'other.model.js'), fs.readFileSync(path.join(FIX, 'blob.model.js'), 'utf8') + '\n// a different model\n');
   const other = cli(['make', 'other.model.js', '--dir', 'out', '--no-preview', '--name', 'blob'], dir);
   assert.equal(other.json.name, 'blob-v2');
   const i = cli(['inspect', 'blob', '--dir', 'out'], dir);

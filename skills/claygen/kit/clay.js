@@ -10,14 +10,7 @@
 //
 // Adapted from claymation's claykit.js (sections 4 to 7), ported to three.js r186:
 //   claymation, Copyright (c) 2026 Narinthon Yangngam, MIT License, github.com/fournarin/claymation
-//
-//   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-//   associated documentation files (the "Software"), to deal in the Software without restriction,
-//   including without limitation the rights to use, copy, modify, merge, publish, distribute,
-//   sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
-//   furnished to do so, subject to the following conditions: The above copyright notice and this
-//   permission notice shall be included in all copies or substantial portions of the Software.
-//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+//   The full licence is in LICENSE-claymation.txt beside this file.
 
 import * as THREE from 'three';
 
@@ -72,6 +65,7 @@ vec3 clayBump(vec3 surfPos, vec3 surfNorm, float h){
 }
 `;
 
+// Every clay material, held weakly: a material a game drops is forgotten, so boil() never slows down.
 const allClay = new Set();
 
 // color: any three color. Options:
@@ -126,12 +120,14 @@ normal = clayBump(-vViewPosition, normal, clayHeight(vClayPos));`)
 #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'clay2' + (vertexColors ? 'v' : '');
-  allClay.add(m);
+  allClay.add(new WeakRef(m));
   return m;
 }
 
 // The boil: every clay surface shifts very slightly on each new stop-motion frame, as if re-touched by hand.
-export function boil(frame) { for (const m of allClay) m.userData.clay.uClaySeed.value = frame % 997; }
+export function boil(frame) {
+  for (const ref of allClay) { const m = ref.deref(); if (m) m.userData.clay.uClaySeed.value = frame % 997; else allClay.delete(ref); }
+}
 
 // Glossy beads: eyes, buttons, berries, gems. The shine is what makes a clay face come alive.
 export function bead(color = 0x141210, { gloss = 1 } = {}) {
@@ -306,7 +302,9 @@ export function setupRenderer(renderer, set) {
 
 export { StopClock as Clock };
 
-// Turn a loaded GLB into clay. claygen's GLBs carry their clay settings in each material's extras
+// Turn a loaded GLB into clay. Call it once per loaded model, then clone() (or SkeletonUtils.clone)
+// for more copies: clones share the clay materials.
+// claygen's GLBs carry their clay settings in each material's extras
 // (GLTFLoader puts them in material.userData.claygen); any other GLB gets the defaults, keeping its
 // colour, texture and vertex colours under the clay surface. opts override the clay settings.
 export function applyClay(root, opts = {}) {

@@ -1,7 +1,7 @@
 {
   "name": "puppet",
   "claygenVersion": "2026.12.12",
-  "createdAt": "2026-12-12T04:23:33.037Z",
+  "createdAt": "2026-12-12T04:36:47.835Z",
   "model": {
     "file": "/home/vscode/src/claygen/examples/models/puppet.model.js",
     "sha1": "e01e4867a5e647b167c8204a86227012ef995164"
@@ -29,8 +29,8 @@
       "name": "legL",
       "parent": "body",
       "pivot": [
-        0.085,
-        0.3,
+        0.0234,
+        0.0825,
         0
       ],
       "pieces": 2
@@ -39,8 +39,8 @@
       "name": "legR",
       "parent": "body",
       "pivot": [
-        -0.085,
-        0.3,
+        -0.0234,
+        0.0825,
         0
       ],
       "pieces": 2
@@ -49,8 +49,8 @@
       "name": "armL",
       "parent": "body",
       "pivot": [
-        0.17,
-        0.57,
+        0.0467,
+        0.1567,
         0
       ],
       "pieces": 2
@@ -59,9 +59,9 @@
       "name": "LeftHand",
       "parent": "armL",
       "pivot": [
-        0.255,
-        0.36,
-        0.03
+        0.0701,
+        0.099,
+        0.0082
       ],
       "pieces": 0,
       "attach": true
@@ -70,8 +70,8 @@
       "name": "armR",
       "parent": "body",
       "pivot": [
-        -0.17,
-        0.57,
+        -0.0467,
+        0.1567,
         0
       ],
       "pieces": 2
@@ -80,9 +80,9 @@
       "name": "RightHand",
       "parent": "armR",
       "pivot": [
-        -0.255,
-        0.36,
-        0.03
+        -0.0701,
+        0.099,
+        0.0082
       ],
       "pieces": 0,
       "attach": true
@@ -92,7 +92,7 @@
       "parent": "body",
       "pivot": [
         0,
-        0.63,
+        0.1732,
         0
       ],
       "pieces": 8
@@ -102,7 +102,7 @@
       "parent": "head",
       "pivot": [
         0,
-        1.02,
+        0.2804,
         0
       ],
       "pieces": 0,
@@ -156,7 +156,7 @@
     "light": "studio",
     "backdrop": 15654080
   },
-  "buildSeconds": 1.02,
+  "buildSeconds": 1.01,
   "warnings": [],
   "notes": [],
   "creditsUsed": 0

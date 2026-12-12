@@ -1,7 +1,7 @@
 {
   "name": "mushroom-lamp",
   "claygenVersion": "2026.12.12",
-  "createdAt": "2026-12-12T04:26:25.044Z",
+  "createdAt": "2026-12-12T04:36:34.085Z",
   "model": {
     "file": "/home/vscode/src/claygen/examples/models/mushroom-lamp.model.js",
     "sha1": "fcbcb8351ded02a4d0e362b423128366aa2739e1"
@@ -65,7 +65,7 @@
     "light": "studio",
     "backdrop": 15654080
   },
-  "buildSeconds": 0.72,
+  "buildSeconds": 0.87,
   "warnings": [],
   "notes": [],
   "creditsUsed": 0
