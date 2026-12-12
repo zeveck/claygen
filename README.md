@@ -1,82 +1,147 @@
 # claygen
 
-**Stop-motion clay models, sculpted in code.** Ask Claude for a clay character, creature or prop,
-and claygen sculpts it from soft shapes, presses in lumps and thumb dents, poses it like a
-stop-motion puppet, and gives you a 3D file ready for a game, with a picture sheet to check it by.
+Make stop-motion clay models (characters, creatures and props that look sculpted from plasticine
+and shot one frame at a time) from a single [Claude Code](https://github.com/anthropics/claude-code)
+skill. Describe what you want, and Claude sculpts it in code: soft shapes pressed together, lumps of
+uneven pressure, thumb dents and finger marks, a puppet's poses and moves on twos. You get one GLB
+per model, with every animation inside, sized in meters and ready for three.js, Godot and most other
+engines, plus a preview sheet to check it by and a small kit that gives a game the full clay look.
 
-It needs no account, no API key and no paid service.
+There's no account, API key or paid service, and no npm packages to install: you need Node 20.12+.
+Use it as a `/claygen` slash command inside an agent, or as a standalone Node CLI from your terminal.
 
-<p align="center"><img src="examples/media/demo.jpg" width="900" alt="Three clay models made with claygen on a paper set: a green snail with a striped shell, a little clay person in a yellow knitted jumper, and a red toadstool lamp with cream spots"></p>
+It's a sibling of [meshgen](https://github.com/zeveck/meshgen),
+[imagegen2](https://github.com/zeveck/imagegen2),
+[anim8gen](https://github.com/zeveck/anim8gen),
+[audiogen](https://github.com/zeveck/audiogen) and
+[nanogen](https://github.com/zeveck/nanogen), and the source of clay models for
+[gamegen](https://github.com/zeveck/gamegen)'s stop-motion games.
 
-## Examples
+---
 
-Each example in [`examples/`](examples) is one small model file, the concept picture it was
-sculpted from, and what claygen made from it: the 3D file, its description and its preview sheet.
+## See it
 
-- **snail**: a creature, 12 cm, that looks around.
-- **mushroom-lamp**: a prop, 25 cm, with glowing gills.
-- **puppet**: a character, 30 cm, with idle, walk, hop and wave, and points to hang things on its
-  hands and head.
+<img src="examples/media/demo.jpg" alt="Three clay models made with claygen on a paper set: a green snail with a striped shell, a little clay person in a yellow knitted jumper, and a red toadstool lamp with cream spots" width="100%">
 
-<p align="center"><img src="examples/media/puppet-sheet.jpg" width="800" alt="The puppet's preview sheet: front, three-quarter, side and back views beside its concept picture, then frames of its idle, walk, hop and wave"></p>
+A snail, a little clay person and a toadstool lamp, each sculpted by claygen from a one-line
+request and an imagegen2 concept picture. They move the way stop-motion puppets do: twelve poses a
+second, each one held, with the clay shifting very slightly between frames, as if just touched.
 
-To see them move, serve the repository folder (for example `python3 -m http.server`) and open
-`examples/demo/`.
+<table>
+  <tr>
+    <td><img src="examples/assets/claygen/puppet/renders/puppet-walk.webp" alt="The clay person walks on the spot, arms and legs swinging in stop-motion steps" width="100%"></td>
+    <td><img src="examples/assets/claygen/puppet/renders/puppet-hop.webp" alt="The clay person crouches, springs up with arms out, lands with a squash and settles" width="100%"></td>
+  </tr>
+  <tr>
+    <td><img src="examples/assets/claygen/puppet/renders/puppet-wave.webp" alt="The clay person waves" width="100%"></td>
+    <td><img src="examples/assets/claygen/snail/renders/snail-look.webp" alt="The snail turns its head and leans its eye stalks to look around" width="100%"></td>
+  </tr>
+</table>
 
-## What it does
+### From shapes to clay
 
-A model only looks like clay when several things are true together. claygen does all of them:
+<img src="examples/media/breakdown.jpg" alt="The same clay person three times: the baked 3D file alone, then with the clay surface, then with the set's light and the macro lens" width="100%">
 
-- **Pressed shapes.** Pieces melt together at their joins, with lumps of uneven pressure and the
-  odd thumb dent. Nothing is perfectly round.
-- **A waxy, matte surface** with finger marks and prints. Only beads, like eyes, shine.
-- **Stop-motion time.** Puppets move 12 poses a second ("on twos") and hold each one, the way
-  animators shoot clay. Between frames the surface shifts very slightly, as if touched again.
-- **A miniature set:** a paper backdrop, warm studio light, soft shadows and a macro lens.
+A model only reads as clay when several things are true together. The 3D file carries the
+sculpting: pressed shapes, lumps, dents and soft shading where pieces meet (left). claygen's kit
+adds the clay surface: finger marks and prints, a waxy glow, and the "boil" that moves it a little
+each frame (middle). The miniature set adds warm studio light, soft shadows and a tilt-shift lens
+with grain (right).
 
-For each model you get:
+### A preview sheet with every model
 
-- **`<name>.glb`**, a standard 3D file: standing on the ground, facing forward, in meters, with its
-  moves (idle, walk, hop, wave and so on) built in.
-- **A preview sheet**: front, three-quarter, side and back views, the picture it was sculpted from,
-  and frames from each move.
-- **`claygen.json`**, a short description: its size, parts, moves and anything that looked wrong.
+<img src="examples/media/puppet-sheet.jpg" alt="The clay person from the front, three-quarter, side and back beside its concept picture, then frames of its idle, walk, hop and wave" width="100%">
 
-And for games and web pages, a small **kit** brings back the clay surface, the shimmer between
-frames, the set and the lens in any three.js page, on computers and phones.
+Front, three-quarter, side and back, with its height and a red arrow showing which way it faces,
+the picture it was sculpted from, and frames from each move. Claude checks every sheet against a
+checklist and fixes what's off: a character usually takes five or six rounds.
+
+---
 
 ## Install
 
-In Claude Code:
+### Claude Code
 
+Install claygen as a Claude Code plugin (Claude Code 2.1.275 or later):
+
+```text
+/plugin install claygen --marketplace zeveck/claygen
 ```
+
+Or in two steps, which also works on older versions:
+
+```text
 /plugin marketplace add zeveck/claygen
 /plugin install claygen@claygen
 ```
 
-Then ask for things like:
+The skill is then available as `/claygen` (or `/claygen:claygen`). Update to a new release with:
 
-- *"Make a clay snail for my garden game, 12 cm tall, with a look-around animation."*
-- *"A claymation knight, 1.8 m, with idle, walk, attack and hit."*
-- *"A clay toadstool lamp, as a prop."*
+```bash
+claude plugin marketplace update claygen
+claude plugin update claygen@claygen
+```
 
-Previews need [playwright-cli](https://www.npmjs.com/package/@playwright/cli) (it draws in a
-browser without a screen or graphics card): `npm install -g @playwright/cli`, then
-`npx playwright install chromium`. Looping animations also need [ffmpeg](https://ffmpeg.org).
-claygen needs Node 20.12 or newer.
+then run `/reload-plugins` in any open session. `claude plugin list` shows the installed version,
+and `node <skill>/claygen.cjs --version` prints it.
 
-**Better with a picture.** If the [imagegen2](https://github.com/zeveck/imagegen2) skill is
-installed, Claude first draws a clay concept picture (a few cents) and sculpts to match it. Without
-it, claygen sculpts from your description.
+Without the plugin system, copy the `skills/claygen/` folder into `.claude/skills/claygen/` in a
+project or your user skills directory. Copies don't update; re-copy to upgrade.
 
-## How it works
+```bash
+git clone --depth 1 https://github.com/zeveck/claygen /tmp/claygen
+mkdir -p .claude/skills && cp -r /tmp/claygen/skills/claygen .claude/skills/
+node .claude/skills/claygen/claygen.cjs --version
+```
 
-Claude writes a small model file: the shapes in code, one colour of clay per piece, the parts that
-move, and the poses. claygen sculpts it, bakes the 3D file, and renders the preview sheet. Claude
-looks at the sheet, compares it with the picture, and fixes what's off. A character usually takes
-five or six rounds.
+### What else it uses
 
-## Options
+- **Previews and renders** draw in a browser without a screen or graphics card, through
+  [playwright-cli](https://www.npmjs.com/package/@playwright/cli):
+  `npm install -g @playwright/cli`, then `npx playwright install chromium`.
+- **Looping animations** need [ffmpeg](https://ffmpeg.org) with WebP support.
+- **Concept pictures** (optional): if the [imagegen2](https://github.com/zeveck/imagegen2) skill is
+  installed, Claude first draws a claymation concept picture (a few cents, with imagegen2's OpenAI
+  key) and sculpts to match it. Pictures keep a design honest. Without imagegen2, claygen sculpts
+  from your description, or from a picture you give it.
+
+---
+
+## Use
+
+### From Claude Code
+
+Ask in plain words:
+
+```
+/claygen a clay snail for my garden game, 12 cm, that looks around
+/claygen a claymation knight, 1.8 m, with idle, walk, attack and hit
+/claygen a clay toadstool lamp with glowing gills, 25 cm
+/claygen give the knight a wave
+```
+
+### From the shell
+
+`claygen.cjs` is a self-contained Node CLI. Claude writes the model file (the shapes in code); the
+CLI sculpts, bakes and checks it:
+
+```bash
+node skills/claygen/claygen.cjs make clay/snail.model.js --height 0.12
+node skills/claygen/claygen.cjs preview snail
+node skills/claygen/claygen.cjs render snail --loop --clip look
+node skills/claygen/claygen.cjs kit game/vendor/claygen
+```
+
+That's the path in a clone of this repository. With the plugin, the CLI is in the plugin cache
+(`~/.claude/plugins/cache/claygen/claygen/<version>/claygen/`).
+
+Each model gets a folder like `assets/claygen/snail/` holding `snail.glb` (the file your game
+loads), `preview/sheet.png`, `claygen.json` (its size, parts, moves and anything that looked wrong)
+and a copy of its model file in `source/`. Every command prints one JSON line.
+
+---
+
+## What it does
 
 | Command or option | What it does |
 |---|---|
@@ -102,28 +167,69 @@ five or six rounds.
 | `--out <file>` | Where to save a render |
 | `--dry-run` | Say what would happen, without doing it |
 
-## For developers
+**In a game:** the 3D files work anywhere a GLB does: the sculpting is baked in, and the moves are
+stepped on twos, so they play as stop motion in any engine. In a three.js game or page, the kit
+(`claygen kit`) brings back the clay surface, the boil, the set and the lens, and works on phones.
+[`references/runtime.md`](skills/claygen/references/runtime.md) shows how; the
+[demo page](examples/demo/index.html) puts it together (serve the repository folder, for example
+with `python3 -m http.server`, and open `examples/demo/`).
 
-`skills/claygen/claygen.cjs` is the command-line tool (no dependencies). `lib/` sculpts and bakes
-in plain JavaScript; `kit/` is the three.js runtime; `viewer/` holds the pages the previews render
-in; `vendor/` is three.js r186. `references/runtime.md` shows how to use the models in a game.
+**Examples:** each one in [`examples/`](examples) is a model file, the concept picture it was
+sculpted from, and what claygen made from it.
 
-Run the tests with `node --test`. To try the skill without installing it:
-`claude --plugin-dir skills`.
+- **snail**: a creature, 12 cm, that looks around.
+- **mushroom-lamp**: a prop, 25 cm, with glowing gills.
+- **puppet**: a character, 30 cm, with idle, walk, hop and wave, and points on its hands and head
+  to hang things on.
+
+---
+
+## Licensing & terms
+
+- **Your models are yours.** claygen calls no service, so nothing you make depends on anyone's terms.
+- **Characters:** claygen is for original designs. It won't imitate a studio's characters; for an
+  old public-domain character, it works from the original book, not later films or toys.
+- **claymation**'s code, adapted in claygen's kit and sculpting core, is under its MIT license
+  ([`skills/claygen/kit/LICENSE-claymation.txt`](skills/claygen/kit/LICENSE-claymation.txt)), which
+  travels with the kit into games.
+- **three.js** is vendored under its MIT license
+  ([`skills/claygen/vendor/LICENSE`](skills/claygen/vendor/LICENSE)).
+
+---
+
+## Repository Layout
+
+The distributable skill lives in `skills/claygen/`: `SKILL.md` and `references/` (what Claude
+follows), `claygen.cjs` (the CLI), `lib/` (sculpting and baking, in plain JavaScript), `kit/` (the
+three.js runtime), `viewer/` (the pages previews render in) and `vendor/` (three.js r186, the same
+version as meshgen's). The plugin is rooted at `skills/`, so an install copies only the skill:
+`skills/.claude-plugin/plugin.json` is the plugin manifest and `.claude-plugin/marketplace.json` the
+marketplace. Test the plugin locally with `claude --plugin-dir skills`. Releases are listed in
+[`CHANGELOG.md`](CHANGELOG.md).
+
+## Development
+
+```bash
+npm test      # node --test tests/*.test.mjs
+```
+
+The tests need no browser: they sculpt and bake small models, read the GLB back with three.js's own
+loader, and play its moves frame by frame. CI runs them on every push.
+
+---
 
 ## Credits
 
 claygen learned its look from **[claymation](https://github.com/fournarin/claymation)** by
-Narinthon Yangngam (MIT License), which showed that convincing clay can be made entirely in
-three.js code. claygen's clay surface, set, lens and sculpting core are adapted from claymation's
+Narinthon Yangngam (MIT License), which showed that convincing clay can be made entirely in three.js
+code. claygen's clay surface, set, lens and sculpting core are adapted from claymation's
 `claykit.js` and `claypost.js`, and its checklist and many of its modelling lessons from
-claymation's `SKILL.md`. Each adapted file says so, and claymation's licence is in
-`skills/claygen/kit/LICENSE-claymation.txt`, which travels with the kit into games.
-
-The signed-distance shapes and smooth blend are Inigo Quilez's widely used formulas
-(iquilezles.org). 3D rendering uses [three.js](https://threejs.org) (MIT License), included in
-`skills/claygen/vendor/` with its licence.
+claymation's `SKILL.md`; each adapted file says so. The signed-distance shapes and smooth blend are
+Inigo Quilez's widely used formulas ([iquilezles.org](https://iquilezles.org)). Shape and spirit
+borrowed from [meshgen](https://github.com/zeveck/meshgen): a single-folder skill with no npm
+packages, a Node CLI that prints JSON, and a preview sheet for every model. The examples' concept
+pictures came from imagegen2.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT
