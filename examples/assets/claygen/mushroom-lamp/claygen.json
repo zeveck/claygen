@@ -1,0 +1,72 @@
+{
+  "name": "mushroom-lamp",
+  "claygenVersion": "2026.12.12",
+  "createdAt": "2026-12-12T04:26:25.044Z",
+  "model": {
+    "file": "/home/vscode/src/claygen/examples/models/mushroom-lamp.model.js",
+    "sha1": "fcbcb8351ded02a4d0e362b423128366aa2739e1"
+  },
+  "detail": 1,
+  "height": 0.25,
+  "size": {
+    "width": 0.2271,
+    "height": 0.25,
+    "depth": 0.2292
+  },
+  "triangles": 27624,
+  "parts": [
+    {
+      "name": "body",
+      "parent": "root",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "cap",
+      "parent": "body",
+      "pivot": [
+        0,
+        0.1368,
+        0
+      ],
+      "pieces": 3
+    },
+    {
+      "name": "Light",
+      "parent": "cap",
+      "pivot": [
+        0,
+        0.1244,
+        0
+      ],
+      "pieces": 0,
+      "attach": true
+    }
+  ],
+  "poses": [
+    "tipL",
+    "tipR"
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "fps": 12,
+      "frames": 24,
+      "seconds": 2,
+      "loop": true
+    }
+  ],
+  "reference": "/home/vscode/src/claygen/examples/concepts/mushroom-lamp.png",
+  "look": {
+    "light": "studio",
+    "backdrop": 15654080
+  },
+  "buildSeconds": 0.72,
+  "warnings": [],
+  "notes": [],
+  "creditsUsed": 0
+}

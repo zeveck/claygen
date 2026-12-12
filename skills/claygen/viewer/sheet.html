@@ -70,6 +70,11 @@ try {
   clips.forEach((clip, r) => {
     mixer.stopAllAction(); const action = mixer.clipAction(clip); action.reset().play();
     const fps = clip.userData?.fps || 12, frames = Math.round(clip.duration * fps) + 1;
+    // Frame the whole move: a hop that rises above the rest pose stays in the picture.
+    let top = 1;
+    for (let f = 0; f < frames; f++) { mixer.setTime(f / fps + 1e-4); top = Math.max(top, new THREE.Box3().setFromObject(holder).max.y); }
+    const k = Math.max(1, (top + 0.08) / 1.08);
+    stage.frame({ target: [0, 0.47 * k, 0], dir: [0, 0.32, 1], width: Math.max(1.1, span * 1.15) * k, height: 1.25 * k });
     for (let k = 0; k < 4; k++) {
       const f = Math.round(k * (frames - 1) / 3);
       mixer.setTime(f / fps + 1e-4);

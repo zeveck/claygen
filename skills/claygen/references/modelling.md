@@ -1,22 +1,22 @@
 # Modelling in clay
 
-A model file is a plain JavaScript module. It imports nothing: claygen passes in everything it
-needs. Model in **puppet units**: about 1 unit tall, standing on y = 0, facing +Z (toward the
+A model file is a plain JavaScript module. It imports nothing: claygen passes `build()` everything
+it needs: `{ sd, op, piece, bead, root, onSurface, walkCycle, ease }`. Model in **puppet units**: about 1 unit tall, standing on y = 0, facing +Z (toward the
 viewer). `--height` scales it to meters when it's baked.
 
 ```js
 // "A small, plump, worn nursery teddy bear in clay: honey-gold, no clothes, bead eyes."
 export const meta = { name: 'bear', reference: 'concepts/bear.png', light: 'studio', backdrop: 0xeedcc0 };
 
-export function build({ sd, op, piece, bead, root, onSurface }) {
+export function build({ sd, op, piece, bead, root, onSurface, walkCycle, ease }) {
   const GOLD = 0xc6914c, PALE = 0xdcbb88, MAT = { detail: 1.7, prints: 1, shine: 0.2, scale: 5, wax: 0.6, tint: 0.7 };
   const body = root.part('body');                               // pivot at the feet
   const torso = sd.ellipsoid(0, 0.4, 0, 0.25, 0.25, 0.21);
-  body.add(piece(op.intersect(torso, sd.box(0, 0.55, 0, 1, 0.6, 1, 0.001)), GOLD, { seed: 1, detail: 120, floor: 0, material: MAT }));
-  body.add(piece(op.skin(torso, sd.ellipsoid(0, 0.38, 0.2, 0.16, 0.2, 0.2), 0.022), PALE, { seed: 2, lumps: 0.5, dents: 0, detail: 120, material: MAT }));
+  body.add(piece(op.intersect(torso, sd.box(0, 0.6, 0, 1, 0.6, 1, 0.001)), GOLD, { seed: 1, detail: 55, floor: 0, material: MAT }));
+  body.add(piece(op.skin(torso, sd.ellipsoid(0, 0.38, 0.2, 0.16, 0.2, 0.2), 0.022), PALE, { seed: 2, lumps: 0.5, dents: 0, detail: 60, material: MAT }));
   const head = body.part('head', { at: [0, 0.66, 0], turn: [0.06, 0.08, 0.1] });   // a slight tilt: charm
   const skull = sd.ellipsoid(0, 0.81, 0, 0.2, 0.19, 0.19);
-  head.add(piece(skull, GOLD, { seed: 3, detail: 130, material: MAT }));
+  head.add(piece(skull, GOLD, { seed: 3, detail: 60, material: MAT }));
   for (const s of [-1, 1]) head.add(bead(onSurface(skull, [s * 0.07, 0.85, 0], [s * 0.35, 0.1, 1], 0.008), 0.021));
   head.attach('HeadTop', [0, 1.0, 0]);
   return { poses: { /* see puppets.md */ }, clips: { /* see puppets.md */ } };
@@ -45,10 +45,10 @@ export function build({ sd, op, piece, bead, root, onSurface }) {
 | `seed` | 1 | different per piece, so lumps and dents differ |
 | `lumps` | 1 | uneven pressure (0 none, 0.4 careful, 1.2 rough). Lower it on faces |
 | `dents` | 2 | thumb presses. 0 to 1 on a face: dents there look like damage |
-| `detail` | 64 | grid cells per unit. A part needs 4 or more cells across its thinnest width |
+| `detail` | 64 | grid cells per unit. A part needs 4 or more cells across its thinnest width at the detail actually used (`--draft` halves it) |
 | `floor` | null | the y it stands on (0 for anything on the ground), for contact shading |
 | `ao` | 1 | contact shading strength. About 0.6 keeps small ears from going muddy |
-| `material` | | the clay surface: `detail` (marks, 1 normal, 2 rough), `prints` (0..1), `scale` (marks per unit), `boil`, `shine` (0 chalky .. 1 smooth), `tint` (uneven colour), `wax` (glow at the edges) |
+| `material` | | the clay surface: `detail` (marks, 1 normal, 2 rough), `prints` (0..1), `scale` (marks per unit), `boil`, `shine` (0 chalky .. 1 smooth), `tint` (uneven colour), `wax` (glow at the edges), `glow` (a colour this piece gives off, for lamps, embers and windows) and `glowStrength` |
 
 `bead(at, radius, colour)`: a glossy sphere for eyes, buttons and nose beads.
 
@@ -66,7 +66,7 @@ Contact shading is baked across pieces: where a head presses on a body, both dar
 | `cylinder(cx, cy, cz, radius, halfHeight, r)` | rounded puck standing on y |
 | `cone(cx, cy, cz, rb, rt, h)` | rounded cone: noses, spikes, tree tops |
 | `coil(points, r0, r1 = r0)` | a snake of clay along a path: tails, rims, handles, hair locks |
-| `spiral(cx, cy, cz, r0, r1, tube)` | flat spiral of rolled clay: shells, cinnamon rolls |
+| `spiral(cx, cy, cz, r0, r1, tube, gap = 0)` | a flat spiral of rolled clay lying on y, wound from r0 out to r1; turns are 2 x tube + gap apart. Cinnamon rolls, coiled mats; for a snail shell's stripe, stand it up with `rotateZ`/`rotateX`, stretch it with `scale`, and press it onto the shell with `skin` |
 
 ## Operators: `op`
 
@@ -95,13 +95,15 @@ eyes, brows, nostrils and speckles exactly on a face. Floating details cost a ro
    as their own piece in their own colour. A half-buried ellipsoid shows lumpy edges.
 3. **Real joins are separate pieces** pressed together with a slight overlap: head on body, arms on
    shoulders. Blending everything into one piece gives a blob with no structure.
-4. **Detail is cells per unit.** A brow of radius 0.006 needs detail 500 as its own small piece. Big
-   pieces at 110 to 130 look right; 60 is plenty for `--draft`.
-5. **Flat bottoms.** Cut what stands on the floor flat a little below 0
-   (`op.intersect(f, sd.box(0, 0.55, 0, 1, 0.6, 1, 0.001))`) and give it `floor: 0`.
+4. **Detail is cells per unit, and triangles grow with its square.** For a game model (under 30,000
+   triangles), big pieces at 40 to 60 look right; small details get more as their own pieces (a brow
+   of radius 0.006 needs about 500). 110 to 130 on big pieces is only for close-up stills and renders,
+   and gives about 100,000 triangles.
+5. **Flat bottoms.** Cut what stands on the floor flat at 0
+   (`op.intersect(f, sd.box(0, 0.6, 0, 1, 0.6, 1, 0.001))`) and give it `floor: 0`.
 6. **Colours shift under the warm light:** a piece renders about 12% darker in red, 23% in green and
    35% in blue than its hex. Sample the concept's colours and divide by those factors, rather than
-   guessing: that saves two rounds.
+   guessing: that saves two rounds. Pale colours would pass white that way: pick those by eye.
 7. **Faces: few dents, low lumps,** details seated with `onSurface`, brows angled for the expression
    (inner ends higher is worried or sad; lower is cross).
 8. **Hair is a shell, not hanging coils.** Inflate the head, cut it at a scalloped hairline (a fringe

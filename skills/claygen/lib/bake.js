@@ -111,6 +111,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     const mat = m.kind === 'bead'
       ? { name: 'bead', pbrMetallicRoughness: { baseColorFactor: [...c, 1], metallicFactor: 0, roughnessFactor: 0.1 }, extras: { claygen: m } }
       : { name: 'clay', pbrMetallicRoughness: { baseColorFactor: [...c, 1], metallicFactor: 0, roughnessFactor: 0.75 }, extras: { claygen: m } };
+    if (m.glow != null) mat.emissiveFactor = hexToLinear(m.glow).map((v) => v * Math.min(1, m.glowStrength ?? 1));
     J.materials.push(mat); matIndex.set(key, J.materials.length - 1); return J.materials.length - 1;
   };
   J.nodes.push({ name, scale: [scale, scale, scale], children: [] });
@@ -175,7 +176,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     height: +(tall * scale).toFixed(4),
     size: { width: +((mx[0] - mn[0]) * scale).toFixed(4), height: +(tall * scale).toFixed(4), depth: +((mx[2] - mn[2]) * scale).toFixed(4) },
     triangles,
-    parts: parts.map((p) => ({ name: p.name, parent: p.parent ? p.parent.name : null, pivot: p.at, pieces: p.pieces.length, ...(p.socket ? { attach: true } : {}) })).filter((p) => p.name !== 'root' || p.pieces),
+    parts: parts.map((p) => ({ name: p.name, parent: p.parent ? p.parent.name : null, pivot: p.at.map((v) => +(v * scale).toFixed(4)), pieces: p.pieces.length, ...(p.socket ? { attach: true } : {}) })).filter((p) => p.name !== 'root' || p.pieces),
     poses: Object.keys(poses),
     clips: clipInfo,
     reference: meta.reference || null,

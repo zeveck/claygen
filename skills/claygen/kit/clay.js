@@ -321,8 +321,11 @@ export function applyClay(root, opts = {}) {
       let n;
       if (cg.kind === 'bead') n = bead(m.color.clone(), { gloss: cg.gloss ?? 1 });
       else {
-        const { kind, colour, ...settings } = cg;
+        const { kind, colour, glow, glowStrength, ...settings } = cg;
         n = clay(m.color.clone(), { ...settings, ...opts, vertexColors: !!o.geometry.attributes.color, side: m.side });
+        // A glowing piece (a lamp's gills, embers, a window): claygen's glow, or the GLB's own emissive.
+        if (glow != null) { n.emissive.set(glow); n.emissiveIntensity = glowStrength ?? 1; }
+        else if (m.emissive && m.emissive.getHex() !== 0) { n.emissive.copy(m.emissive); n.emissiveIntensity = m.emissiveIntensity ?? 1; n.emissiveMap = m.emissiveMap || null; }
         if (m.map) { n.map = m.map; n.needsUpdate = true; }
       }
       n.name = m.name; made.set(m, n); return n;

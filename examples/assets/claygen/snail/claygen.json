@@ -1,0 +1,111 @@
+{
+  "name": "snail",
+  "claygenVersion": "2026.12.12",
+  "createdAt": "2026-12-12T04:20:33.921Z",
+  "model": {
+    "file": "/home/vscode/src/claygen/examples/models/snail.model.js",
+    "sha1": "a7e33c769297dd11f76ba1d250d6a7be8c35330f"
+  },
+  "detail": 1,
+  "height": 0.12,
+  "size": {
+    "width": 0.0617,
+    "height": 0.12,
+    "depth": 0.1424
+  },
+  "triangles": 24984,
+  "parts": [
+    {
+      "name": "body",
+      "parent": "root",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "pieces": 1
+    },
+    {
+      "name": "shell",
+      "parent": "body",
+      "pivot": [
+        0,
+        0.16,
+        -0.12
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "head",
+      "parent": "body",
+      "pivot": [
+        0,
+        0.14,
+        0.26
+      ],
+      "pieces": 1
+    },
+    {
+      "name": "stalkL",
+      "parent": "head",
+      "pivot": [
+        0.07,
+        0.7,
+        0.32
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "stalkR",
+      "parent": "head",
+      "pivot": [
+        -0.07,
+        0.7,
+        0.32
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "HeadTop",
+      "parent": "head",
+      "pivot": [
+        0,
+        0.72,
+        0.34
+      ],
+      "pieces": 0,
+      "attach": true
+    }
+  ],
+  "poses": [
+    "breathe",
+    "lookL",
+    "lookR",
+    "lookUp"
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "fps": 12,
+      "frames": 24,
+      "seconds": 2,
+      "loop": true
+    },
+    {
+      "name": "look",
+      "fps": 12,
+      "frames": 36,
+      "seconds": 3,
+      "loop": true
+    }
+  ],
+  "reference": "/home/vscode/src/claygen/examples/concepts/snail.png",
+  "look": {
+    "light": "studio",
+    "backdrop": 15654080
+  },
+  "buildSeconds": 0.79,
+  "warnings": [],
+  "notes": [],
+  "creditsUsed": 0
+}

@@ -32,7 +32,14 @@ try {
     fps = clip.userData?.fps || 12;
     mixer = new THREE.AnimationMixer(gltf.scene); mixer.clipAction(clip).play();
   }
-  stage.frame({ target: vec('target', [0, 0.52, 0]), dir: vec('dir', [0, 0.18, 1]), width: num('fw', 1.4), height: num('fh', 1.25) });
+  // Make room for the move: the highest point over the frames being shot.
+  let top = 1;
+  if (mixer) {
+    const n = Math.round(clip.duration * fps) + 1, list = q.get('frames') === 'all' ? [...Array(n).keys()] : [num('frame', 0)];
+    for (const f of list) { mixer.setTime(f / fps + 1e-4); top = Math.max(top, new THREE.Box3().setFromObject(g).max.y); }
+  }
+  const k = Math.max(1, (top + 0.08) / 1.08), tg = vec('target', [0, 0.52, 0]);
+  stage.frame({ target: [tg[0], tg[1] * k, tg[2]], dir: vec('dir', [0, 0.18, 1]), width: num('fw', 1.4) * k, height: num('fh', 1.25) * k });
   const out = document.getElementById('out'); out.width = W; out.height = H;
   const c2 = out.getContext('2d'), gl = renderer.getContext(), px = new Uint8Array(RW * RH * 4);
   const shoot = (f) => {

@@ -21,6 +21,9 @@ poses: {
 - `squash: s` keeps volume: below 1 squashes wide, above 1 stretches thin, about the part's pivot
   (so give a body its pivot at the feet). It squashes the part's own clay only; its children move
   with it but are never stretched.
+- Squashing a body moves its children's pivots down with it. When the legs are children of the
+  body, give them the same squash (`legL: { squash: s }, legR: { squash: s }`), or the feet sink
+  through the floor.
 
 ## Clips
 

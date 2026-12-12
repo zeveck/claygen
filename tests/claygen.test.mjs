@@ -136,6 +136,14 @@ test('the GLB loads in three.js with its clay settings, clips on twos and loops'
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a glowing piece carries its glow into the GLB', async () => {
+  const mod = { build: ({ sd, piece, root }) => { root.part('lamp').add(piece(sd.sphere(0, 0.3, 0, 0.3), 0xffffff, { detail: 30, material: { glow: 0xff8000, glowStrength: 0.5 } })); } };
+  const { glb } = await bake(mod);
+  const m = readGlb(glb).json.materials[0];
+  assert.equal(m.extras.claygen.glow, 0xff8000);
+  assert.ok(m.emissiveFactor[0] > 0.4 && m.emissiveFactor[2] === 0);
+});
+
 test('big pieces use 32-bit indices', async () => {
   const g = sculpt(sd.sphere(0, 0, 0, 0.5), { detail: 160, ao: 0 });
   assert.ok(g.positions.length / 3 > 65535);

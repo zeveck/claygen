@@ -6,7 +6,22 @@ stop-motion puppet, and gives you a 3D file ready for a game, with a picture she
 
 It needs no account, no API key and no paid service.
 
-<!-- Gallery pictures go here once the examples are made. -->
+<p align="center"><img src="examples/media/demo.jpg" width="900" alt="Three clay models made with claygen on a paper set: a green snail with a striped shell, a little clay person in a yellow knitted jumper, and a red toadstool lamp with cream spots"></p>
+
+## Examples
+
+Each example in [`examples/`](examples) is one small model file, the concept picture it was
+sculpted from, and what claygen made from it: the 3D file, its description and its preview sheet.
+
+- **snail**: a creature, 12 cm, that looks around.
+- **mushroom-lamp**: a prop, 25 cm, with glowing gills.
+- **puppet**: a character, 30 cm, with idle, walk, hop and wave, and points to hang things on its
+  hands and head.
+
+<p align="center"><img src="examples/media/puppet-sheet.jpg" width="800" alt="The puppet's preview sheet: front, three-quarter, side and back views beside its concept picture, then frames of its idle, walk, hop and wave"></p>
+
+To see them move, serve the repository folder (for example `python3 -m http.server`) and open
+`examples/demo/`.
 
 ## What it does
 

@@ -1,0 +1,163 @@
+{
+  "name": "puppet",
+  "claygenVersion": "2026.12.12",
+  "createdAt": "2026-12-12T04:23:33.037Z",
+  "model": {
+    "file": "/home/vscode/src/claygen/examples/models/puppet.model.js",
+    "sha1": "e01e4867a5e647b167c8204a86227012ef995164"
+  },
+  "detail": 1,
+  "height": 0.3,
+  "size": {
+    "width": 0.1689,
+    "height": 0.3,
+    "depth": 0.1126
+  },
+  "triangles": 28368,
+  "parts": [
+    {
+      "name": "body",
+      "parent": "root",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "pieces": 3
+    },
+    {
+      "name": "legL",
+      "parent": "body",
+      "pivot": [
+        0.085,
+        0.3,
+        0
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "legR",
+      "parent": "body",
+      "pivot": [
+        -0.085,
+        0.3,
+        0
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "armL",
+      "parent": "body",
+      "pivot": [
+        0.17,
+        0.57,
+        0
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "LeftHand",
+      "parent": "armL",
+      "pivot": [
+        0.255,
+        0.36,
+        0.03
+      ],
+      "pieces": 0,
+      "attach": true
+    },
+    {
+      "name": "armR",
+      "parent": "body",
+      "pivot": [
+        -0.17,
+        0.57,
+        0
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "RightHand",
+      "parent": "armR",
+      "pivot": [
+        -0.255,
+        0.36,
+        0.03
+      ],
+      "pieces": 0,
+      "attach": true
+    },
+    {
+      "name": "head",
+      "parent": "body",
+      "pivot": [
+        0,
+        0.63,
+        0
+      ],
+      "pieces": 8
+    },
+    {
+      "name": "HeadTop",
+      "parent": "head",
+      "pivot": [
+        0,
+        1.02,
+        0
+      ],
+      "pieces": 0,
+      "attach": true
+    }
+  ],
+  "poses": [
+    "walk-a",
+    "walk-b",
+    "walk-pass",
+    "breathe",
+    "crouch",
+    "up",
+    "land",
+    "settle",
+    "waveUp",
+    "waveSide"
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "fps": 12,
+      "frames": 24,
+      "seconds": 2,
+      "loop": true
+    },
+    {
+      "name": "walk",
+      "fps": 12,
+      "frames": 12,
+      "seconds": 1,
+      "loop": true
+    },
+    {
+      "name": "hop",
+      "fps": 12,
+      "frames": 24,
+      "seconds": 2,
+      "loop": true
+    },
+    {
+      "name": "wave",
+      "fps": 12,
+      "frames": 24,
+      "seconds": 2,
+      "loop": true
+    }
+  ],
+  "reference": "/home/vscode/src/claygen/examples/concepts/puppet.png",
+  "look": {
+    "light": "studio",
+    "backdrop": 15654080
+  },
+  "buildSeconds": 1.02,
+  "warnings": [],
+  "notes": [],
+  "creditsUsed": 0
+}
