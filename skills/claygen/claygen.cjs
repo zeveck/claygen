@@ -96,6 +96,7 @@ function folderFor(opts, name, modelFile) {
   throw new ClaygenError(`Too many versions of ${name}.`);
 }
 
+const rel = (f) => (f ? path.relative(process.cwd(), f).split(path.sep).join("/") || "." : f);
 function sha1Of(f) { return crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex"); }
 
 function resolveTarget(opts, target) {
@@ -222,7 +223,7 @@ async function cmdMake(opts) {
   fs.writeFileSync(plan.glb, glb);
   fs.copyFileSync(abs, path.join(dir, "source", path.basename(abs)));
   const sha1 = sha1Of(abs);
-  const record = { name: folder, claygenVersion: VERSION, createdAt: new Date().toISOString(), model: { file: abs, sha1 }, detail: detailScale, ...info, reference: reference || null, creditsUsed: 0 };
+  const record = { name: folder, claygenVersion: VERSION, createdAt: new Date().toISOString(), model: { file: rel(abs), sha1 }, detail: detailScale, ...info, reference: reference ? rel(reference) : null, creditsUsed: 0 };
   if (reference && !fs.existsSync(reference)) record.warnings.push(`the reference picture wasn't found: ${reference}`);
   fs.writeFileSync(plan.json, `${JSON.stringify(record, null, 2)}\n`);   // written first, so a stopped preview leaves a whole model
   if (!opts["no-preview"]) {

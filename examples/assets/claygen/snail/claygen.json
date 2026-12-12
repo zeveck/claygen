@@ -1,9 +1,9 @@
 {
   "name": "snail",
   "claygenVersion": "2026.12.12",
-  "createdAt": "2026-12-12T04:36:16.568Z",
+  "createdAt": "2026-12-12T04:54:58.270Z",
   "model": {
-    "file": "/home/vscode/src/claygen/examples/models/snail.model.js",
+    "file": "models/snail.model.js",
     "sha1": "a7e33c769297dd11f76ba1d250d6a7be8c35330f"
   },
   "detail": 1,
@@ -99,12 +99,12 @@
       "loop": true
     }
   ],
-  "reference": "/home/vscode/src/claygen/examples/concepts/snail.png",
+  "reference": "concepts/snail.png",
   "look": {
     "light": "studio",
     "backdrop": 15654080
   },
-  "buildSeconds": 0.63,
+  "buildSeconds": 0.68,
   "warnings": [],
   "notes": [],
   "creditsUsed": 0
