@@ -23,25 +23,37 @@ try {
   const g = stage.add(gltf.scene, { height: num('height', ext.height || 1), clayify: !q.has('raw') });
   g.rotation.y = num('turn', -0.45);
   const clipName = q.get('clip');
+  let mixer = null, clip = null, fps = 12;
   if (clipName) {
-    const clip = gltf.animations.find((c) => c.name === clipName);
-    if (!clip) throw new Error(`no clip ${clipName}`);
-    const mixer = new THREE.AnimationMixer(gltf.scene); mixer.clipAction(clip).play(); mixer.setTime(num('frame', 0) / (clip.userData?.fps || 12) + 1e-4);
+    clip = gltf.animations.find((c) => c.name === clipName);
+    if (!clip) throw new Error(`no clip ${clipName}; it has ${gltf.animations.map((c) => c.name).join(', ') || 'none'}`);
+    fps = clip.userData?.fps || 12;
+    mixer = new THREE.AnimationMixer(gltf.scene); mixer.clipAction(clip).play();
   }
   stage.frame({ target: vec('target', [0, 0.52, 0]), dir: vec('dir', [0, 0.18, 1]), width: num('fw', 1.4), height: num('fh', 1.25) });
-  const t0 = performance.now();
-  stage.shoot(num('frame', 0));
-  const gl = renderer.getContext(), px = new Uint8Array(RW * RH * 4);
-  gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, px);
-  res.shootMs = Math.round(performance.now() - t0);
   const out = document.getElementById('out'); out.width = W; out.height = H;
-  const c2 = out.getContext('2d'), img = c2.createImageData(W, H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let r = 0, gg = 0, b = 0;
-    for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const o = ((RH - 1 - (y * ss + j)) * RW + (x * ss + i)) * 4; r += px[o]; gg += px[o + 1]; b += px[o + 2]; }
-    const n = ss * ss, o = (y * W + x) * 4; img.data[o] = r / n; img.data[o + 1] = gg / n; img.data[o + 2] = b / n; img.data[o + 3] = 255;
-  }
-  c2.putImageData(img, 0, 0);
+  const c2 = out.getContext('2d'), gl = renderer.getContext(), px = new Uint8Array(RW * RH * 4);
+  const shoot = (f) => {
+    if (mixer) mixer.setTime(f / fps + 1e-4);
+    stage.shoot(f);
+    gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const img = c2.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let r = 0, gg = 0, b = 0;
+      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const o = ((RH - 1 - (y * ss + j)) * RW + (x * ss + i)) * 4; r += px[o]; gg += px[o + 1]; b += px[o + 2]; }
+      const n = ss * ss, o = (y * W + x) * 4; img.data[o] = r / n; img.data[o + 1] = gg / n; img.data[o + 2] = b / n; img.data[o + 3] = 255;
+    }
+    c2.putImageData(img, 0, 0);
+  };
+  const t0 = performance.now();
+  if (q.get('frames') === 'all') {
+    if (!clip) throw new Error('frames=all needs a clip');
+    const n = Math.round(clip.duration * fps) + 1;
+    window.claygenFrames = [];
+    for (let f = 0; f < n; f++) { shoot(f); window.claygenFrames.push(out.toDataURL('image/png')); }
+    res.frames = n; res.fps = fps;
+  } else shoot(num('frame', 0));
+  res.shootMs = Math.round(performance.now() - t0);
   res.ok = true; res.clips = gltf.animations.map((c) => c.name);
 } catch (e) { res.error = String(e.stack || e); }
 window.claygenShot = res;
