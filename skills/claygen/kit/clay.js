@@ -3,7 +3,7 @@
 //   clay(colour, opts)   matte, waxy plasticine with finger marks, prints and the stop-motion "boil"
 //   bead(colour)         glossy eyes and buttons
 //   boil(frame)          shift every clay surface a little: call on each new stop-motion frame
-//   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay
+//   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay; a model with no moves boils less
 //   claySet(scene, opts) a sweep backdrop, a miniature-set light rig and soft contact shadows
 //   StopClock            time that moves on twos (12 poses a second)
 //   seekClip(mixer, a, t) show a clip t seconds after it started; one-shots hold their last pose
@@ -73,7 +73,8 @@ const allClay = new Set();
 //   detail   depth of the finger marks (0 for a perfectly smooth piece, 1 is normal, 2 is rough hand-rolled)
 //   prints   how many fingerprints show (0..1)
 //   scale    marks per world unit; raise it for big pieces seen from far away
-//   boil     how far the surface crawls between stop-motion frames (world units), 0 to switch it off
+//   boil     how far the surface crawls between stop-motion frames, in the mesh's own units (so it grows with
+//            the mesh's scale), 0 to switch it off. Puppets boil; the set barely does: 0.001 or 0 for scenery
 //   shine    0 is chalky new clay, 1 is clay handled warm and smooth
 //   tint     how uneven the colour is (0..1)
 export function clay(color, { detail = 1, prints = 0.6, scale = 4, boil = 0.004, shine = 0.35, tint = 0.5, wax = 1, side = THREE.FrontSide, vertexColors = false } = {}) {
@@ -317,7 +318,17 @@ export { StopClock as Clock };
 // claygen's GLBs carry their clay settings in each material's extras
 // (GLTFLoader puts them in material.userData.claygen); any other GLB gets the defaults, keeping its
 // colour, texture and vertex colours under the clay surface. opts override the clay settings.
+// How much less a model that's part of the set boils (see applyClay).
+export const STILL_BOIL = 0.25;
+
 export function applyClay(root, opts = {}) {
+  // A model with no moves is part of the set. A real set isn't re-touched between frames the way a puppet is,
+  // so it boils a quarter as much. { still: true } says so for any model (one made before claygen counted
+  // clips, or a puppet used as set dressing); { still: false } boils it fully; { boil } sets the amount.
+  const { still: stillOpt, ...matOpts } = opts;
+  let info = null;
+  root.traverse((o) => { if (!info && o.userData?.claygen?.clips != null) info = o.userData.claygen; });
+  const still = stillOpt ?? (info ? info.clips === 0 : false);
   const made = new Map();
   root.traverse((o) => {
     if (!o.isMesh) return;
@@ -330,7 +341,8 @@ export function applyClay(root, opts = {}) {
       if (cg.kind === 'bead') n = bead(m.color.clone(), { gloss: cg.gloss ?? 1 });
       else {
         const { kind, colour, glow, glowStrength, ...settings } = cg;
-        n = clay(m.color.clone(), { ...settings, ...opts, vertexColors: !!o.geometry.attributes.color, side: m.side });
+        const boilAmount = (settings.boil ?? 0.004) * (still ? STILL_BOIL : 1);
+        n = clay(m.color.clone(), { ...settings, boil: boilAmount, ...matOpts, vertexColors: !!o.geometry.attributes.color, side: m.side });
         // A glowing piece (a lamp's gills, embers, a window): claygen's glow, or the GLB's own emissive.
         if (glow != null) { n.emissive.set(glow); n.emissiveIntensity = glowStrength ?? 1; }
         else if (m.emissive && m.emissive.getHex() !== 0) { n.emissive.copy(m.emissive); n.emissiveIntensity = m.emissiveIntensity ?? 1; n.emissiveMap = m.emissiveMap || null; }

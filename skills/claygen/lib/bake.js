@@ -178,7 +178,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
       if (first !== last) warnings.push(`clip ${cname} loops, but ends on ${last} and starts on ${first}: it will jump`);
     }
   }
-  J.scenes[0].extras = { claygen: { height: +(tall * scale).toFixed(4), puppetScale: +scale.toFixed(6) } };
+  J.scenes[0].extras = { claygen: { height: +(tall * scale).toFixed(4), puppetScale: +scale.toFixed(6), clips: clipInfo.length } };
 
   const info = {
     name,

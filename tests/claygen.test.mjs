@@ -198,6 +198,35 @@ test('seekClip: a one-shot holds its last pose after it ends, and plays again fr
   assert.equal(out.plain[5], out.plain[0], `plain setTime shows the first pose after the end (${out.plain})`);
 });
 
+test('applyClay: puppets boil, a model with no moves (the set) boils a quarter as much', async () => {
+  const dir = kitDir();
+  const ball = { meta: { name: 'ball' }, build: ({ sd, piece, root }) => { root.part('body').add(piece(sd.sphere(0, 0.5, 0, 0.5), 0xcc9966, { detail: 20 })); } };
+  fs.writeFileSync(path.join(dir, 'blob.glb'), (await bake(blob, { height: 0.5 })).glb);
+  fs.writeFileSync(path.join(dir, 'ball.glb'), (await bake(ball, { height: 4 })).glb);
+  fs.writeFileSync(path.join(dir, 'still.mjs'), `
+    import fs from 'node:fs';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { applyClay } from './kit/clay.js';
+    const load = (f) => new Promise((ok, no) => { const b = fs.readFileSync(f); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', ok, no); });
+    const boil = (root) => { const out = new Set(); root.traverse((o) => { if (o.isMesh && o.material.userData.clay) out.add(o.material.userData.clay.uClayBoil.value); }); return [...out]; };
+    const fresh = async (f, opts) => { const g = await load(f); applyClay(g.scene, opts); return boil(g.scene); };
+    console.log(JSON.stringify({
+      clips: { blob: (await load('blob.glb')).scene.userData.claygen.clips, ball: (await load('ball.glb')).scene.userData.claygen.clips },
+      puppet: await fresh('blob.glb'), set: await fresh('ball.glb'),
+      puppetStill: await fresh('blob.glb', { still: true }), setMoving: await fresh('ball.glb', { still: false }),
+      chosen: await fresh('ball.glb', { boil: 0 }),
+    }));`);
+  const r = spawnSync(process.execPath, ['still.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const out = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  assert.deepEqual(out.clips, { blob: 2, ball: 0 }, r.stderr);
+  assert.deepEqual(out.puppet, [0.004], 'a puppet boils as baked');
+  assert.deepEqual(out.set, [0.001], 'a model with no clips boils a quarter as much');
+  assert.deepEqual(out.puppetStill, [0.001], '{ still: true } quiets any model');
+  assert.deepEqual(out.setMoving, [0.004], '{ still: false } boils it fully');
+  assert.deepEqual(out.chosen, [0], 'an explicit boil wins');
+});
+
 test('the lens skips its blur passes at blur 0, and keeps the vignette and grain (#8)', () => {
   const dir = kitDir();
   fs.writeFileSync(path.join(dir, 'lens.mjs'), `

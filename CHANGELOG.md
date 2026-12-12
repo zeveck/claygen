@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.12.3
+
+- The set stays still while the puppets boil. A model with no moves (a tree, a door, a lamp) now
+  boils a quarter as much, the way a real set isn't re-touched between frames, so big pieces no
+  longer pulse. `applyClay(root, { still: true })` does the same for any model, including ones made
+  before this version. `references/runtime.md` has a new section on it.
+
 ## v2026.12.12.2
 
 - One-shot moves (a hop, a fall, a wave that isn't a loop) show on the preview sheet and in renders:

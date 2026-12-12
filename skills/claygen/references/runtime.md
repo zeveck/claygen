@@ -40,6 +40,21 @@ scene.add(gltf.scene);
 textures under the clay surface. That gives a model the clay material, not a clay shape; it won't
 make a realistic model look sculpted.
 
+## Boil the puppets, not the set
+
+The boil shifts every clay surface a little on each new frame, the way an animator's fingers leave a
+puppet slightly different every time it's moved. A real set isn't re-touched between frames, so in a
+scene only the puppets should boil; a tree or a door that boils as much as a character pulses, and
+its outline crawls.
+
+- A claygen model with no clips is part of the set: `applyClay` boils it a quarter as much, by itself.
+- `applyClay(root, { still: true })` does the same for any other model used as set dressing (and for
+  claygen models made before version 2026.12.12.3, which don't say how many clips they have).
+- Scenery made in code: `clay(colour, { boil: 0.001 })`, and `boil: 0` for anything lying flat on
+  something else (a rug, a path), which would otherwise flicker through it.
+- The boil is in each mesh's own units, so it grows with the mesh: a model scaled up four times boils
+  four times as far. Keep big pieces still.
+
 ## Stop-motion time
 
 ```js
