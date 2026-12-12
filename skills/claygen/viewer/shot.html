@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>claygen shot</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }</script>
+</head><body style="margin:0;background:#000">
+<canvas id="out"></canvas>
+<script type="module">
+// One still of a GLB on the set, supersampled, for checks and renders.
+// ?glb=<url>&w=960&h=720&ss=2&turn=-0.45&clip=<name>&frame=0&light=studio&backdrop=eedcc0
+//  &target=0,0.52,0&dir=0,0.18,1&fw=1.4&fh=1.25&height=<model height>&raw (no clay: plain materials)
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createStage } from '../kit/stage.js';
+const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? Number(q.get(k)) : d), vec = (k, d) => (q.has(k) ? q.get(k).split(',').map(Number) : d);
+const res = {};
+try {
+  const W = num('w', 960), H = num('h', 720), ss = num('ss', 2), RW = W * ss, RH = H * ss;
+  const canvas = document.createElement('canvas'); canvas.width = RW; canvas.height = RH;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true });
+  renderer.setSize(RW, RH, false);
+  const stage = createStage({ renderer, width: W, height: H, light: q.get('light') || 'studio', backdrop: parseInt(q.get('backdrop') || 'eedcc0', 16), lens: q.has('nolens') ? false : {} });
+  const gltf = await new GLTFLoader().loadAsync(q.get('glb'));
+  const ext = gltf.scene.userData?.claygen || {};
+  const g = stage.add(gltf.scene, { height: num('height', ext.height || 1), clayify: !q.has('raw') });
+  g.rotation.y = num('turn', -0.45);
+  const clipName = q.get('clip');
+  if (clipName) {
+    const clip = gltf.animations.find((c) => c.name === clipName);
+    if (!clip) throw new Error(`no clip ${clipName}`);
+    const mixer = new THREE.AnimationMixer(gltf.scene); mixer.clipAction(clip).play(); mixer.setTime(num('frame', 0) / (clip.userData?.fps || 12) + 1e-4);
+  }
+  stage.frame({ target: vec('target', [0, 0.52, 0]), dir: vec('dir', [0, 0.18, 1]), width: num('fw', 1.4), height: num('fh', 1.25) });
+  const t0 = performance.now();
+  stage.shoot(num('frame', 0));
+  const gl = renderer.getContext(), px = new Uint8Array(RW * RH * 4);
+  gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  res.shootMs = Math.round(performance.now() - t0);
+  const out = document.getElementById('out'); out.width = W; out.height = H;
+  const c2 = out.getContext('2d'), img = c2.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let r = 0, gg = 0, b = 0;
+    for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const o = ((RH - 1 - (y * ss + j)) * RW + (x * ss + i)) * 4; r += px[o]; gg += px[o + 1]; b += px[o + 2]; }
+    const n = ss * ss, o = (y * W + x) * 4; img.data[o] = r / n; img.data[o + 1] = gg / n; img.data[o + 2] = b / n; img.data[o + 3] = 255;
+  }
+  c2.putImageData(img, 0, 0);
+  res.ok = true; res.clips = gltf.animations.map((c) => c.name);
+} catch (e) { res.error = String(e.stack || e); }
+window.claygenShot = res;
+</script></body></html>

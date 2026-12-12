@@ -1,0 +1,14 @@
+{
+  "name": "claygen",
+  "owner": {
+    "name": "zeveck"
+  },
+  "description": "claygen: stop-motion clay 3D models in code.",
+  "plugins": [
+    {
+      "name": "claygen",
+      "source": "./skills",
+      "description": "Make stop-motion clay characters and props as game-ready GLB files, sculpted in code."
+    }
+  ]
+}

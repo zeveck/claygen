@@ -1,0 +1,333 @@
+// clay.js: the clay look at run time, for any page or game. Part of claygen's kit.
+//
+//   clay(colour, opts)   matte, waxy plasticine with finger marks, prints and the stop-motion "boil"
+//   bead(colour)         glossy eyes and buttons
+//   boil(frame)          shift every clay surface a little: call on each new stop-motion frame
+//   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay
+//   claySet(scene, opts) a sweep backdrop, a miniature-set light rig and soft contact shadows
+//   StopClock            time that moves on twos (12 poses a second)
+//   frame(camera, ...)   fit a region to any screen shape
+//
+// Adapted from claymation's claykit.js (sections 4 to 7), ported to three.js r186:
+//   claymation, Copyright (c) 2026 Narinthon Yangngam, MIT License, github.com/fournarin/claymation
+//
+//   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+//   associated documentation files (the "Software"), to deal in the Software without restriction,
+//   including without limitation the rights to use, copy, modify, merge, publish, distribute,
+//   sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+//   furnished to do so, subject to the following conditions: The above copyright notice and this
+//   permission notice shall be included in all copies or substantial portions of the Software.
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
+import * as THREE from 'three';
+
+const GLSL_NOISE = /* glsl */`
+float clayHash(vec3 p){ p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float clayNoise(vec3 x){
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(clayHash(i + vec3(0,0,0)), clayHash(i + vec3(1,0,0)), f.x), mix(clayHash(i + vec3(0,1,0)), clayHash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(clayHash(i + vec3(0,0,1)), clayHash(i + vec3(1,0,1)), f.x), mix(clayHash(i + vec3(0,1,1)), clayHash(i + vec3(1,1,1)), f.x), f.y), f.z) * 2.0 - 1.0;
+}
+float clayFbm(vec3 p){ return clayNoise(p) * 0.55 + clayNoise(p * 2.03 + 7.1) * 0.28 + clayNoise(p * 4.11 + 3.7) * 0.17; }
+`;
+
+const GLSL_DETAIL = /* glsl */`
+// Fingerprints: a few loops of fine ridges, stretched and warped like a real print, fading out at their edge.
+float clayPrints(vec3 p){
+  // Ridges finer than about two pixels would shimmer into moire, so they fade out with distance instead. Where
+  // they have faded out completely, or a piece has no prints, skip the search below: it is the costliest part.
+  float perPixel = length(fwidth(p)) * 1.8 * 120.0 / 6.2831;
+  if (uClayPrints <= 0.0 || perPixel >= 0.16) return 0.0;
+  vec3 c = floor(p); vec3 f = fract(p); float best = 9.0; vec3 bestCell = vec3(0.0); vec3 bestD = vec3(0.0);
+  for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec3 g = vec3(float(i), float(j), float(k));
+    vec3 o = vec3(clayHash(c + g), clayHash(c + g + 31.7), clayHash(c + g + 57.3));
+    vec3 d = g + o - f; float l = length(d);
+    if (l < best) { best = l; bestCell = c + g; bestD = d; }
+  }
+  float present = step(0.5, clayHash(bestCell + 11.3));
+  float a = clayHash(bestCell + 5.1) * 6.2831;
+  vec3 ax = vec3(cos(a), sin(a) * 0.6, sin(a));
+  vec3 q = bestD + ax * dot(bestD, ax) * 0.8;                 // stretch one way: loops, not targets
+  float whorl = length(q) + 0.05 * clayNoise(p * 5.0) + 0.02 * clayNoise(p * 13.0);
+  float ridge = (0.5 + 0.5 * sin(whorl * 120.0)) * (1.0 - smoothstep(0.07, 0.16, perPixel));
+  float breakup = smoothstep(-0.25, 0.45, clayNoise(p * 7.0 + 2.0));
+  return ridge * breakup * present * (1.0 - smoothstep(0.22, 0.48, best));
+}
+float clayHeight(vec3 p){
+  float smudge = clayFbm(p * uClayScale * vec3(1.0, 2.6, 1.0)) * 1.0;      // strokes run roughly along y, like fingers do
+  // Thumb presses: broad shallow cups with a soft rim, the flat spots a finger leaves when it smooths clay.
+  float press = smoothstep(0.15, 0.75, clayNoise(p * uClayScale * 0.9 + 17.0)) * -0.55;
+  // Nicks: small irregular dents (a ragged mask, so they never read as round droplets).
+  float pits = smoothstep(0.5, 0.9, clayNoise(p * uClayScale * 6.0) + 0.35 * clayNoise(p * uClayScale * 19.0)) * -0.16;
+  float prints = clayPrints(p * uClayScale * 0.9) * uClayPrints * 0.9;
+  return (smudge + press + pits + prints) * uClayDetail;
+}
+vec3 clayBump(vec3 surfPos, vec3 surfNorm, float h){
+  vec3 sx = dFdx(surfPos), sy = dFdy(surfPos);
+  vec3 r1 = cross(sy, surfNorm), r2 = cross(surfNorm, sx);
+  float det = dot(sx, r1);
+  vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * surfNorm - grad);
+}
+`;
+
+const allClay = new Set();
+
+// color: any three color. Options:
+//   detail   depth of the finger marks (0 for a perfectly smooth piece, 1 is normal, 2 is rough hand-rolled)
+//   prints   how many fingerprints show (0..1)
+//   scale    marks per world unit; raise it for big pieces seen from far away
+//   boil     how far the surface crawls between stop-motion frames (world units), 0 to switch it off
+//   shine    0 is chalky new clay, 1 is clay handled warm and smooth
+//   tint     how uneven the colour is (0..1)
+export function clay(color, { detail = 1, prints = 0.6, scale = 4, boil = 0.004, shine = 0.35, tint = 0.5, wax = 1, side = THREE.FrontSide, vertexColors = false } = {}) {
+  const base = new THREE.Color(color);
+  const sheen = base.clone().lerp(new THREE.Color(0xffffff), 0.55);
+  const m = new THREE.MeshPhysicalMaterial({
+    color: base, roughness: 0.78 - shine * 0.3, metalness: 0,
+    sheen: 0.35 + shine * 0.4, sheenRoughness: 0.55, sheenColor: sheen,
+    clearcoat: shine * 0.12, clearcoatRoughness: 0.6, side, vertexColors,
+  });
+  const u = {
+    uClayDetail: { value: 0.007 * detail }, uClayPrints: { value: prints }, uClayScale: { value: scale },
+    uClayBoil: { value: boil }, uClaySeed: { value: 0 }, uClayTint: { value: tint }, uClayWax: { value: wax },
+  };
+  m.userData.clay = u;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uClayBoil; uniform float uClaySeed; varying vec3 vClayPos;
+${GLSL_NOISE}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vClayPos = position;
+transformed += normal * uClayBoil * clayNoise(position * 9.0 + vec3(uClaySeed * 3.17, uClaySeed * 1.91, uClaySeed * 2.53));`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uClayDetail; uniform float uClayPrints; uniform float uClayScale; uniform float uClayTint; uniform float uClayWax; varying vec3 vClayPos;
+${GLSL_NOISE}
+${GLSL_DETAIL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb *= 1.0 + uClayTint * (0.10 * clayFbm(vClayPos * uClayScale * 0.6 + 4.0) - 0.03 * smoothstep(0.3, 0.9, clayNoise(vClayPos * uClayScale * 3.0)));`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor + 0.14 * clayFbm(vClayPos * uClayScale * 0.7 + 1.3), 0.08, 1.0);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = clayBump(-vViewPosition, normal, clayHeight(vClayPos));`)
+      .replace('#include <opaque_fragment>', `
+{ // Wax: light soaks a little way into clay, so its shade is a deeper, richer colour rather than grey,
+  // and its edges glow faintly with that colour.
+  float lum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+  float shade = 1.0 - smoothstep(0.02, 0.55, lum);
+  outgoingLight = max(mix(vec3(lum), outgoingLight, 1.0 + 0.3 * uClayWax * shade), 0.0);
+  float nv = saturate(dot(normal, normalize(vViewPosition)));
+  outgoingLight += uClayWax * 0.10 * diffuseColor.rgb * diffuseColor.rgb * pow(1.0 - nv, 2.0) * (0.4 + lum);
+}
+#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'clay2' + (vertexColors ? 'v' : '');
+  allClay.add(m);
+  return m;
+}
+
+// The boil: every clay surface shifts very slightly on each new stop-motion frame, as if re-touched by hand.
+export function boil(frame) { for (const m of allClay) m.userData.clay.uClaySeed.value = frame % 997; }
+
+// Glossy beads: eyes, buttons, berries, gems. The shine is what makes a clay face come alive.
+export function bead(color = 0x141210, { gloss = 1 } = {}) {
+  return new THREE.MeshPhysicalMaterial({ color, roughness: 0.18 - 0.12 * gloss, clearcoat: 1, clearcoatRoughness: 0.08, metalness: 0 });
+}
+
+// An eye: a white ball with a dark pupil bead pressed into its front, looking along +z of the returned group.
+export function eye(radius = 0.08, { white = 0xf7f2e8, pupil = 0x15110e, pupilSize = 0.55 } = {}) {
+  const g = new THREE.Group();
+  const w = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), clay(white, { detail: 0.4, prints: 0, boil: 0.001, shine: 0.8 }));
+  const p = new THREE.Mesh(new THREE.SphereGeometry(radius * pupilSize, 24, 16), bead(pupil));
+  p.position.z = radius * (1 - pupilSize * 0.55);
+  w.castShadow = p.castShadow = true;
+  g.add(w, p);
+  g.userData.pupil = p;
+  return g;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 5. The set: a sweep backdrop and a light rig scaled for a tabletop miniature.
+
+export const LIGHTS = {
+  // name: [key colour, key intensity, key direction, fill sky, fill ground, fill intensity, rim colour, rim intensity, exposure]
+  studio: [0xfff1e2, 2.6, [-2.2, 4.2, 3.0], 0xfff6ec, 0xd9b89c, 1.25, 0xdfeaff, 1.1, 1.0],
+  morning: [0xffe2bc, 2.8, [-4.0, 2.6, 2.4], 0xe9f0ff, 0xd8b894, 1.1, 0xfff0d4, 0.9, 1.0],
+  golden: [0xffb46e, 3.0, [4.2, 1.8, 1.6], 0xb9c8ff, 0xc98c60, 0.9, 0xffd29a, 1.4, 1.0],
+  overcast: [0xf2f2f0, 1.4, [-1.0, 5.0, 1.5], 0xf4f4f2, 0xc9c2b8, 1.8, 0xffffff, 0.4, 1.05],
+  night: [0xa8c4ff, 1.1, [3.0, 4.0, -1.5], 0x3a4a78, 0x2a2230, 0.7, 0x9fb8ff, 1.6, 1.1],
+};
+
+// Builds the backdrop and lights into scene. size is the width of the usable floor (world units).
+// Returns { key, fill, rim, backdrop, setLight(name) }.
+export function claySet(scene, setOpts = {}) {
+  const { backdrop = 0xead2bd, floor = null, size = 6, light = 'studio', sweep = true, back = null, shadowSize = null } = setOpts;
+  const root = new THREE.Group(); root.name = 'claySet'; scene.add(root);
+  const W = size * 2.4, D = size * 1.4, R = size * 0.5, Hh = size * 1.6;
+  const geom = sweep ? sweepGeometry(W, D, R, Hh, 48, back ?? size * 0.45) : new THREE.PlaneGeometry(W, D * 2, 1, 1).rotateX(-Math.PI / 2);
+  // A pool of light on the backdrop behind the subject, falling off to the edges, as a studio lamp throws on
+  // a paper sweep. It keeps the eye on the set and stops the background reading as flat colour.
+  const pool = Math.max(0, Math.min(1, light === 'night' ? 0.6 : 1)) * (setOpts.pool ?? 1);
+  const pos = geom.attributes.position, col = new Float32Array(pos.count * 3), b0 = back ?? size * 0.45;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const d = Math.hypot(x / (size * 1.05), (y - size * 0.22) / (size * 0.85), (z + b0 * 0.6) / (size * 1.25));
+    const a = 1.06 - 0.36 * pool * Math.min(1, Math.max(0, (d - 0.3) / 1.0)) ** 1.4;
+    col[i * 3] = a; col[i * 3 + 1] = a; col[i * 3 + 2] = a * (1 + 0.03 * pool * (1 - a));
+  }
+  geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = clay(backdrop, { detail: 0.5, prints: 0.15, scale: 1.2, boil: 0.0015, shine: 0.1, tint: 0.35, wax: 0.3, vertexColors: true });
+  const wall = new THREE.Mesh(geom, mat); wall.receiveShadow = true; root.add(wall);
+  if (floor != null) {
+    // The mat lies a hair above the sweep. It must not boil (the jitter would push it under the sweep) and it
+    // is drawn with a polygon offset, because a 16-bit depth buffer cannot separate two surfaces this close.
+    const fmat = clay(floor, { detail: 0.8, scale: 2.2, shine: 0.15, boil: 0 });
+    Object.assign(fmat, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    const fm = new THREE.Mesh(new THREE.CircleGeometry(size * 0.62, 96).rotateX(-Math.PI / 2), fmat);
+    fm.position.y = 0.004; fm.receiveShadow = true; root.add(fm);
+  }
+  const key = new THREE.DirectionalLight(0xffffff, 1);
+  key.castShadow = true;
+  const ss = shadowSize ?? size * 0.7;
+  Object.assign(key.shadow.camera, { left: -ss, right: ss, top: ss, bottom: -ss, near: 0.1, far: size * 6 });
+  key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
+  const fill = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+  const rim = new THREE.DirectionalLight(0xffffff, 1);
+  root.add(key, key.target, fill, rim);
+  const out = { root, key, fill, rim, backdrop: wall, exposure: 1 };
+  out.setLight = (name) => {
+    const [kc, ki, kd, fs, fg, fi, rc, ri, ex] = LIGHTS[name] || name;
+    key.color.set(kc); key.intensity = ki; key.position.set(kd[0], kd[1], kd[2]).multiplyScalar(size / 4);
+    fill.color.set(fs); fill.groundColor.set(fg); fill.intensity = fi;
+    rim.color.set(rc); rim.intensity = ri; rim.position.set(-kd[0] * 0.6, kd[1] * 0.8, -Math.abs(kd[2]) - 2).multiplyScalar(size / 4);
+    out.exposure = ex;
+  };
+  out.setLight(light);
+  return out;
+}
+
+// A cyclorama: a flat floor that runs back past the subject (to z = -back) and curves up into a wall, like a
+// paper sweep in a photo studio.
+function sweepGeometry(width, depth, radius, height, segs, back) {
+  const prof = [];
+  prof.push([depth, 0]);
+  prof.push([-back, 0]);
+  for (let i = 1; i <= segs; i++) { const a = (i / segs) * Math.PI / 2; prof.push([-back - Math.sin(a) * radius, radius - Math.cos(a) * radius]); }
+  prof.push([-back - radius, height]);
+  const cols = 32, pos = [], nrm = [], idx = [];
+  for (let r = 0; r < prof.length; r++) for (let c = 0; c <= cols; c++) {
+    const [z, y] = prof[r];
+    pos.push(-width / 2 + (c / cols) * width, y, z);
+    nrm.push(0, 1, 0);
+  }
+  for (let r = 0; r < prof.length - 1; r++) for (let c = 0; c < cols; c++) {
+    const a = r * (cols + 1) + c, b = a + 1, d = a + cols + 1, e = d + 1;
+    idx.push(a, b, d, b, e, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 6. Stop-motion time and moves.
+
+// A clock that only advances in whole frames: fps 12 is "on twos" (the classic look), 24 is "on ones" (smooth),
+// 8 is rough and handmade. Read clock.t for the animation time and clock.frame for the boil.
+export class StopClock {
+  constructor({ fps = 12 } = {}) { this.fps = fps; this.t = 0; this.frame = 0; this.real = 0; }
+  // Advance by real seconds dt; returns true when a new stop-motion frame was shot.
+  tick(dt) {
+    this.real += dt;
+    const f = Math.floor(this.real * this.fps);
+    if (f === this.frame) return false;
+    this.frame = f; this.t = f / this.fps;
+    boil(f);
+    return true;
+  }
+  set(seconds) { this.real = seconds; this.frame = -1; return this.tick(0); }
+}
+
+// Squash and stretch that keeps the volume: s < 1 squashes (wider), s > 1 stretches (thinner). Scale about the
+// object's base, so put the object's origin at its feet.
+export function squash(obj, s) { const w = 1 / Math.sqrt(s); obj.scale.set(w, s, w); }
+
+// Easing for poses. Stop-motion animators favour strong ease-in and ease-out with a small overshoot.
+export const ease = {
+  inOut: (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2,
+  out: (t) => 1 - (1 - t) * (1 - t),
+  back: (t) => { const c = 1.6; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); },
+};
+
+// A hop: height and squash at time t within a hop of length dur. Anticipation squash, stretch in the air,
+// squash on landing, settle. Returns { y, s }.
+export function hop(t, dur = 0.8, height = 0.5) {
+  const p = ((t % dur) + dur) % dur / dur;
+  if (p < 0.18) return { y: 0, s: 1 - 0.22 * Math.sin((p / 0.18) * Math.PI / 2) };
+  if (p < 0.72) { const q = (p - 0.18) / 0.54; return { y: height * 4 * q * (1 - q), s: 1 + 0.16 * Math.sin(q * Math.PI) * (q < 0.5 ? 1 : 0.6) }; }
+  const q = (p - 0.72) / 0.28;
+  return { y: 0, s: 1 - 0.25 * Math.sin(q * Math.PI) * (1 - q * 0.5) };
+}
+
+// Frame the camera for any screen shape. Looks at target from direction dir (need not be unit length) and backs
+// off until a width x height window around the target fits the view, wide or tall. Call it again on resize.
+// For tall screens (phones, reels) give tallDir, usually more top-down, so a wide set fills the height.
+//   kit.frame(camera, aspect, { target: [0, 0.3, 0], dir: [0, 0.45, 1], width: 6, height: 3.2 })
+export function frame(camera, aspect, { target = [0, 0, 0], dir = [0, 0.5, 1], tallDir = null, width = 4, height = 3, fov = 30, tallFov = 40 } = {}) {
+  const tall = aspect < 1;
+  if (tall && tallDir) dir = tallDir;
+  camera.fov = tall ? tallFov : fov;
+  camera.aspect = aspect;
+  const v = Math.tan((camera.fov * Math.PI) / 360);
+  const dist = Math.max(height / 2 / v, width / 2 / (v * aspect));
+  const d = new THREE.Vector3(...dir).normalize();
+  camera.position.set(target[0] + d.x * dist, target[1] + d.y * dist, target[2] + d.z * dist);
+  camera.lookAt(target[0], target[1], target[2]);
+  camera.updateProjectionMatrix();
+  return dist;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// 7. Render setup: a renderer tuned for clay (soft shadows, filmic tone, warm exposure).
+
+export function setupRenderer(renderer, set) {
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // r186 dropped PCFSoftShadowMap; PCF with the light's shadow radius
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = set ? set.exposure : 1;
+}
+
+export { StopClock as Clock };
+
+// Turn a loaded GLB into clay. claygen's GLBs carry their clay settings in each material's extras
+// (GLTFLoader puts them in material.userData.claygen); any other GLB gets the defaults, keeping its
+// colour, texture and vertex colours under the clay surface. opts override the clay settings.
+export function applyClay(root, opts = {}) {
+  const made = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const out = mats.map((m) => {
+      if (made.has(m)) return made.get(m);
+      const cg = m.userData?.claygen || {};
+      let n;
+      if (cg.kind === 'bead') n = bead(m.color.clone(), { gloss: cg.gloss ?? 1 });
+      else {
+        const { kind, colour, ...settings } = cg;
+        n = clay(m.color.clone(), { ...settings, ...opts, vertexColors: !!o.geometry.attributes.color, side: m.side });
+        if (m.map) { n.map = m.map; n.needsUpdate = true; }
+      }
+      n.name = m.name; made.set(m, n); return n;
+    });
+    o.material = Array.isArray(o.material) ? out : out[0];
+  });
+  return root;
+}
