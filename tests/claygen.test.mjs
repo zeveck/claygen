@@ -150,6 +150,77 @@ test('the GLB loads in three.js with its clay settings, clips on twos and loops'
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// A folder where the vendored three.js resolves as 'three' in Node, with the kit beside it.
+function kitDir() {
+  const dir = tmp();
+  const pkg = path.join(dir, 'node_modules/three');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'three', type: 'module', exports: { '.': './three.module.js', './addons/*': './addons/*' } }));
+  for (const f of ['three.module.js', 'three.core.js', 'addons']) fs.cpSync(path.join(SKILL, 'vendor', f), path.join(pkg, f), { recursive: true });
+  fs.cpSync(path.join(SKILL, 'kit'), path.join(dir, 'kit'), { recursive: true });
+  return dir;
+}
+
+test('seekClip: a one-shot holds its last pose after it ends, and plays again from the start (#7)', async () => {
+  const dir = kitDir();
+  const { glb } = await bake(blob, { height: 0.5 });
+  fs.writeFileSync(path.join(dir, 'blob.glb'), glb);
+  fs.writeFileSync(path.join(dir, 'seek.mjs'), `
+    import fs from 'node:fs';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { seekClip } from './kit/clay.js';
+    const buf = fs.readFileSync('blob.glb');
+    new GLTFLoader().parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), '', (g) => {
+      const nod = g.animations.find((c) => c.name === 'nod'), body = g.scene.getObjectByName('body');
+      const play = (seek) => {
+        const m = new THREE.AnimationMixer(g.scene), a = m.clipAction(nod);
+        a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.reset().play();
+        const y = (t) => { seek(m, a, t); return +body.position.y.toFixed(4); };
+        const out = [0, 1, 2, 3, 4, 5, 8, 12, 2].map((f) => y(f / 12 + 1e-4));
+        a.reset().play(); out.push(y(1e-4));                       // played again
+        return out;
+      };
+      console.log(JSON.stringify({ loop: nod.userData.loop, frames: nod.userData.frames,
+        fixed: play(seekClip), plain: play((m, a, t) => m.setTime(t)) }));
+    }, (e) => console.log(JSON.stringify({ error: String(e) })));`);
+  const r = spawnSync(process.execPath, ['seek.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const out = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.equal(out.error, undefined, r.stderr);
+  assert.equal(out.loop, false, 'nod is a one-shot');
+  const [f0, , , , f4, f5, f8, f12, back, again] = out.fixed;
+  assert.notEqual(f4, f0, `the nod moves (${out.fixed})`);
+  for (const y of [f5, f8, f12]) assert.equal(y, f4, `holds its last pose after the end (${out.fixed})`);
+  assert.equal(back, out.fixed[2], 'seeking back still shows the right frame');
+  assert.equal(again, f0, 'playing it again starts from its first pose');
+  // Without it, three.js snaps a finished one-shot back to its first pose: the bug this guards against.
+  assert.equal(out.plain[5], out.plain[0], `plain setTime shows the first pose after the end (${out.plain})`);
+});
+
+test('the lens skips its blur passes at blur 0, and keeps the vignette and grain (#8)', () => {
+  const dir = kitDir();
+  fs.writeFileSync(path.join(dir, 'lens.mjs'), `
+    import * as THREE from 'three';
+    import { clayLens } from './kit/lens.js';
+    // Just enough of a renderer to build the passes; nothing is drawn.
+    const renderer = { getSize: (v) => v.set(320, 180), getPixelRatio: () => 1, capabilities: { isWebGL2: true },
+      extensions: { has: () => true }, setRenderTarget() {}, render() {}, clear() {}, getRenderTarget: () => null };
+    const passes = (lens) => lens.composer.passes.map((p) => p.enabled);
+    const off = clayLens(renderer, new THREE.Scene(), new THREE.PerspectiveCamera(), { blur: 0 });
+    const a = passes(off); off.set({ blur: 1.5 }); const b = passes(off); off.set({ focus: 0.3 }); const c = passes(off);
+    off.set({ blur: 0 }); const d = passes(off);
+    console.log(JSON.stringify({ a, b, c, d }));`);
+  const r = spawnSync(process.execPath, ['lens.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const out = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  // The passes: render, horizontal blur, vertical blur, output, vignette and grain.
+  assert.deepEqual(out.a, [true, false, false, true, true], r.stderr);
+  assert.deepEqual(out.b, [true, true, true, true, true]);
+  assert.deepEqual(out.c, out.b, 'changing the focus leaves the blur as it was');
+  assert.deepEqual(out.d, out.a);
+});
+
 test('a glowing piece carries its glow into the GLB', async () => {
   const mod = { build: ({ sd, piece, root }) => { root.part('lamp').add(piece(sd.sphere(0, 0.3, 0, 0.3), 0xffffff, { detail: 30, material: { glow: 0xff8000, glowStrength: 0.5 } })); } };
   const { glb } = await bake(mod);

@@ -64,6 +64,8 @@ export function clayLens(renderer, scene, camera, { focus = 0.45, band = 0.16, b
   v.uniforms.uDir.value.set(0, 1);
   composer.addPass(h); composer.addPass(v); composer.addPass(new OutputPass()); composer.addPass(f);
   const set = (o = {}) => {
+    // At blur 0 the blur passes would change nothing: skip them, keeping the vignette and grain.
+    if (o.blur != null) h.enabled = v.enabled = o.blur > 0;
     for (const p of [h, v]) {
       p.uniforms.uRes.value.set(size.x * pr, size.y * pr);
       if (o.focus != null) p.uniforms.uFocus.value = o.focus;

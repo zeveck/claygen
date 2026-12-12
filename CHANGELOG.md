@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.12.2
+
+- One-shot moves (a hop, a fall, a wave that isn't a loop) show on the preview sheet and in renders:
+  they used to show only their first pose. In games, the kit's new `seekClip` keeps a one-shot on its
+  last pose after it ends, instead of jumping back to its first (#7).
+- The lens skips its blur at `blur: 0`, keeping the vignette and grain, so phones don't do the work
+  for nothing (#8).
+
 ## v2026.12.12
 
 - First version: sculpt clay models in code, bake them to GLB with poses and clips on twos, preview sheets, and the runtime kit (clay surface, boil, set, lens).

@@ -6,6 +6,7 @@
 //   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay
 //   claySet(scene, opts) a sweep backdrop, a miniature-set light rig and soft contact shadows
 //   StopClock            time that moves on twos (12 poses a second)
+//   seekClip(mixer, a, t) show a clip t seconds after it started; one-shots hold their last pose
 //   frame(camera, ...)   fit a region to any screen shape
 //
 // Adapted from claymation's claykit.js (sections 4 to 7), ported to three.js r186:
@@ -248,6 +249,15 @@ export class StopClock {
     return true;
   }
   set(seconds) { this.real = seconds; this.frame = -1; return this.tick(0); }
+}
+
+// Show a clip action t seconds after it started: seek with the time since the clip started, on each new
+// stop-motion frame. A loop cycles; a one-shot (LoopOnce) holds its last pose from its end on. three.js pauses
+// a finished one-shot, and mixer.setTime then shows its first pose for good, so un-pause it and seek no
+// further than its end.
+export function seekClip(mixer, action, t) {
+  if (action.loop === THREE.LoopOnce) { action.paused = false; action.enabled = true; t = Math.min(t, action.getClip().duration); }
+  mixer.setTime(t);
 }
 
 // Squash and stretch that keeps the volume: s < 1 squashes (wider), s > 1 stretches (thinner). Scale about the

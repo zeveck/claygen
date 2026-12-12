@@ -27,7 +27,7 @@ the import map at that one instead: the kit imports plain `three` and `three/add
 ```js
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { applyClay, claySet, setupRenderer, StopClock } from './vendor/claygen/kit/clay.js';
+import { applyClay, claySet, setupRenderer, StopClock, seekClip } from './vendor/claygen/kit/clay.js';
 
 const set = claySet(scene, { light: 'studio', backdrop: 0xeedcc0, size: 6 });  // or your own world
 setupRenderer(renderer, set);
@@ -59,7 +59,7 @@ function play(name) {                          // call this inside the clock.tic
 function tick(dt) {
   if (clock.tick(dt)) {                        // a new stop-motion frame (the boil moves on by itself)
     if (!action) play('idle');
-    mixer.setTime(clock.t - since);            // time since this clip started: loops cycle, one-shots stop
+    seekClip(mixer, action, clock.t - since);  // time since this clip started: loops cycle, one-shots hold
   }
   // Move the character, the camera and everything the player controls every frame as usual:
   // only the puppet's poses and the boil step on twos.
@@ -72,6 +72,9 @@ function tick(dt) {
   into smooth motion, which loses the stop-motion look. Call `play()` inside the `clock.tick` branch.
 - **Seek with the time since the clip started**, not the clock's own time: `setTime` restarts every
   action from 0, so passing `clock.t` would start a looping clip mid-cycle and end a one-shot at once.
+- **Seek with `seekClip`**, not `mixer.setTime` alone: three.js pauses a one-shot once it ends, and
+  `setTime` would then show its first pose for good. `seekClip` un-pauses it and seeks no further than
+  its end, so it holds its last pose.
 - One-shot clips (`hit`, `die`) have `clip.userData.loop` false; `play()` above plays them once and
   holds the last frame. `clip.userData.frames` is a clip's number of frames.
 - Held items go on the `RightHand` and `LeftHand` nodes (`gltf.scene.getObjectByName('RightHand')`),

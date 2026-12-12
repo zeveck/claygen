@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createStage } from '../kit/stage.js';
+import { seekClip } from '../kit/clay.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? Number(q.get(k)) : d), vec = (k, d) => (q.has(k) ? q.get(k).split(',').map(Number) : d);
 const res = {};
 // Work after the page has loaded, so opening it never waits on the rendering.
@@ -25,13 +26,13 @@ try {
   const g = stage.add(gltf.scene, { height: num('height', ext.height || 1), clayify: !q.has('raw') });
   g.rotation.y = num('turn', -0.45);
   const clipName = q.get('clip');
-  let mixer = null, clip = null, fps = 12;
+  let mixer = null, clip = null, action = null, fps = 12;
   if (clipName) {
     clip = gltf.animations.find((c) => c.name === clipName);
     if (!clip) throw new Error(`no clip ${clipName}; it has ${gltf.animations.map((c) => c.name).join(', ') || 'none'}`);
     fps = clip.userData?.fps || 12;
     mixer = new THREE.AnimationMixer(gltf.scene);
-    const action = mixer.clipAction(clip);
+    action = mixer.clipAction(clip);
     if (!clip.userData?.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
     action.play();
   }
@@ -39,14 +40,14 @@ try {
   let top = 1;
   if (mixer) {
     const n = clip.userData?.frames ?? Math.round(clip.duration * fps) + 1, list = q.get('frames') === 'all' ? [...Array(n).keys()] : [num('frame', 0)];
-    for (const f of list) { mixer.setTime(f / fps + 1e-4); top = Math.max(top, new THREE.Box3().setFromObject(g).max.y); }
+    for (const f of list) { seekClip(mixer, action, f / fps + 1e-4); top = Math.max(top, new THREE.Box3().setFromObject(g).max.y); }
   }
   const k = Math.max(1, (top + 0.08) / 1.08), tg = vec('target', [0, 0.52, 0]);
   stage.frame({ target: [tg[0], tg[1] * k, tg[2]], dir: vec('dir', [0, 0.18, 1]), width: num('fw', 1.4) * k, height: num('fh', 1.25) * k });
   const out = document.getElementById('out'); out.width = W; out.height = H;
   const c2 = out.getContext('2d'), gl = renderer.getContext(), px = new Uint8Array(RW * RH * 4);
   const shoot = (f) => {
-    if (mixer) mixer.setTime(f / fps + 1e-4);
+    if (mixer) seekClip(mixer, action, f / fps + 1e-4);
     stage.shoot(f);
     gl.readPixels(0, 0, RW, RH, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const img = c2.createImageData(W, H);
