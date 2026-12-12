@@ -12,6 +12,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createStage } from '../kit/stage.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? Number(q.get(k)) : d), vec = (k, d) => (q.has(k) ? q.get(k).split(',').map(Number) : d);
 const res = {};
+// Work after the page has loaded, so opening it never waits on the rendering.
+const run = async () => {
 try {
   const W = num('w', 960), H = num('h', 720), ss = num('ss', 2), RW = W * ss, RH = H * ss;
   const canvas = document.createElement('canvas'); canvas.width = RW; canvas.height = RH;
@@ -57,4 +59,6 @@ try {
   res.ok = true; res.clips = gltf.animations.map((c) => c.name);
 } catch (e) { res.error = String(e.stack || e); }
 window.claygenShot = res;
+};
+if (document.readyState === 'complete') setTimeout(run, 50); else addEventListener('load', () => setTimeout(run, 50));
 </script></body></html>

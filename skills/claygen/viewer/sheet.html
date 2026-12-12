@@ -14,6 +14,8 @@ import { createStage } from '../kit/stage.js';
 const q = new URLSearchParams(location.search);
 const T = Number(q.get('tile') || 320), ss = 2, LABEL = 22;
 const res = {};
+// Work after the page has loaded, so opening it never waits on the rendering.
+const run = async () => {
 try {
   const gltf = await new GLTFLoader().loadAsync(q.get('glb') || '/model.glb');
   const ext = gltf.scene.userData?.claygen || {};
@@ -77,4 +79,6 @@ try {
   res.ok = true; res.width = sheet.width; res.height = sheet.height; res.clips = clips.map((c) => c.name);
 } catch (e) { res.error = String(e.stack || e); }
 window.claygenSheet = res;
+};
+if (document.readyState === 'complete') setTimeout(run, 50); else addEventListener('load', () => setTimeout(run, 50));
 </script></body></html>
