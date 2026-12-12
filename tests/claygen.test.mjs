@@ -198,7 +198,7 @@ test('seekClip: a one-shot holds its last pose after it ends, and plays again fr
   assert.equal(out.plain[5], out.plain[0], `plain setTime shows the first pose after the end (${out.plain})`);
 });
 
-test('applyClay: puppets boil, a model with no moves (the set) boils a quarter as much', async () => {
+test('applyClay: puppets boil, a model with no moves (the set) does not (#9)', async () => {
   const dir = kitDir();
   const ball = { meta: { name: 'ball' }, build: ({ sd, piece, root }) => { root.part('body').add(piece(sd.sphere(0, 0.5, 0, 0.5), 0xcc9966, { detail: 20 })); } };
   fs.writeFileSync(path.join(dir, 'blob.glb'), (await bake(blob, { height: 0.5 })).glb);
@@ -214,17 +214,17 @@ test('applyClay: puppets boil, a model with no moves (the set) boils a quarter a
       clips: { blob: (await load('blob.glb')).scene.userData.claygen.clips, ball: (await load('ball.glb')).scene.userData.claygen.clips },
       puppet: await fresh('blob.glb'), set: await fresh('ball.glb'),
       puppetStill: await fresh('blob.glb', { still: true }), setMoving: await fresh('ball.glb', { still: false }),
-      chosen: await fresh('ball.glb', { boil: 0 }),
+      chosen: await fresh('ball.glb', { boil: 0.002 }),
     }));`);
   const r = spawnSync(process.execPath, ['still.mjs'], { cwd: dir, encoding: 'utf8' });
   fs.rmSync(dir, { recursive: true, force: true });
   const out = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
   assert.deepEqual(out.clips, { blob: 2, ball: 0 }, r.stderr);
   assert.deepEqual(out.puppet, [0.004], 'a puppet boils as baked');
-  assert.deepEqual(out.set, [0.001], 'a model with no clips boils a quarter as much');
-  assert.deepEqual(out.puppetStill, [0.001], '{ still: true } quiets any model');
+  assert.deepEqual(out.set, [0], 'a model with no clips does not boil');
+  assert.deepEqual(out.puppetStill, [0], '{ still: true } stills any model');
   assert.deepEqual(out.setMoving, [0.004], '{ still: false } boils it fully');
-  assert.deepEqual(out.chosen, [0], 'an explicit boil wins');
+  assert.deepEqual(out.chosen, [0.002], 'an explicit boil wins');
 });
 
 test('applyClay: again gives the same clay, a group goes model by model, glass stays clear', async () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.12.5
+
+- The set doesn't boil at all now (#9). A quarter of a puppet's boil still made a big tree's outline
+  shimmer against a dark wall, so models with no moves, `{ still: true }` and the set's sweep
+  backdrop stay perfectly still, and only the puppets boil. Give scenery made in code `boil: 0`.
+  runtime.md says why: the boil shows on outlines, most against dark backgrounds.
+
 ## v2026.12.12.4
 
 - `applyClay` can be called again (a phone setting, a model added to a stage) and gives the same

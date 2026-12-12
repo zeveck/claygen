@@ -3,7 +3,7 @@
 //   clay(colour, opts)   matte, waxy plasticine with finger marks, prints and the stop-motion "boil"
 //   bead(colour)         glossy eyes and buttons
 //   boil(frame)          shift every clay surface a little: call on each new stop-motion frame
-//   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay; a model with no moves boils less
+//   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay; a model with no moves doesn't boil
 //   claySet(scene, opts) a sweep backdrop, a miniature-set light rig and soft contact shadows
 //   StopClock            time that moves on twos (12 poses a second)
 //   seekClip(mixer, a, t) show a clip t seconds after it started; one-shots hold their last pose
@@ -74,7 +74,7 @@ const allClay = new Set();
 //   prints   how many fingerprints show (0..1)
 //   scale    marks per world unit; raise it for big pieces seen from far away
 //   boil     how far the surface crawls between stop-motion frames, in the mesh's own units (so it grows with
-//            the mesh's scale), 0 to switch it off. Puppets boil; the set barely does: 0.001 or 0 for scenery
+//            the mesh's scale), 0 to switch it off. Puppets boil; the set doesn't: 0 for scenery
 //   shine    0 is chalky new clay, 1 is clay handled warm and smooth
 //   tint     how uneven the colour is (0..1)
 export function clay(color, { detail = 1, prints = 0.6, scale = 4, boil = 0.004, shine = 0.35, tint = 0.5, wax = 1, side = THREE.FrontSide, vertexColors = false } = {}) {
@@ -178,7 +178,7 @@ export function claySet(scene, setOpts = {}) {
     col[i * 3] = a; col[i * 3 + 1] = a; col[i * 3 + 2] = a * (1 + 0.03 * pool * (1 - a));
   }
   geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const mat = clay(backdrop, { detail: 0.5, prints: 0.15, scale: 1.2, boil: 0.0015, shine: 0.1, tint: 0.35, wax: 0.3, vertexColors: true });
+  const mat = clay(backdrop, { detail: 0.5, prints: 0.15, scale: 1.2, boil: 0, shine: 0.1, tint: 0.35, wax: 0.3, vertexColors: true });
   const wall = new THREE.Mesh(geom, mat); wall.receiveShadow = true; root.add(wall);
   if (floor != null) {
     // The mat lies a hair above the sweep. It must not boil (the jitter would push it under the sweep) and it
@@ -318,13 +318,14 @@ export { StopClock as Clock };
 // claygen's GLBs carry their clay settings in each material's extras
 // (GLTFLoader puts them in material.userData.claygen); any other GLB gets the defaults, keeping its
 // colour, texture and vertex colours under the clay surface. opts override the clay settings.
-// How much less a model that's part of the set boils (see applyClay).
-export const STILL_BOIL = 0.25;
+// How much a model that's part of the set boils, as a share of a puppet's (see applyClay). 0: not at all.
+// Even a quarter made set outlines shimmer against a dark wall (claygen#9).
+export const STILL_BOIL = 0;
 
 export function applyClay(root, opts = {}) {
   // A model with no moves is part of the set. A real set isn't re-touched between frames the way a puppet is,
-  // so it boils a quarter as much. { still: true } says so for any model (one made before claygen counted
-  // clips, or a puppet used as set dressing); { still: false } boils it fully; { boil } sets the amount.
+  // so it doesn't boil. { still: true } says so for any model (one made before claygen counted clips, or a
+  // puppet used as set dressing); { still: false } boils it fully; { boil } sets the amount.
   // Each mesh goes by the claygen model it belongs to, so one call can cover a whole scene of them.
   const { still: stillOpt, ...matOpts } = opts;
   const stillOf = (o) => {
