@@ -20,7 +20,8 @@ export class Part {
 // A sculpted clay piece. colour: 0xRRGGBB (sRGB). opts: seed, lumps, dents, detail, floor, ao,
 // and material: { detail, prints, scale, boil, shine, tint, wax } for the clay surface in the kit.
 export const piece = (shape, colour, opts = {}) => ({ kind: 'clay', shape, colour, opts });
-// A glossy bead (an eye, a button, a nose bead): a smooth sphere.
+// A glossy bead (an eye, a button, a nose bead): a smooth sphere. opts: gloss, and eye: false for a
+// bead that isn't an eye (a bauble, a berry, a knob), so the eye check leaves it out.
 export const bead = (at, radius, colour = 0x16100c, opts = {}) => ({ kind: 'bead', at, radius, colour, opts });
 
 export const ease = {

@@ -309,6 +309,26 @@ test('warnings catch floating, thin parts, eyes facing away and loops that jump'
   assert.match(w, /cells across/);
   assert.match(w, /face away from \+Z/);
   assert.match(w, /spin loops/);
+  assert.match(w, /piece seed 1 \(#888888, at 0\.3, 0\.5, 0\)/, 'a thin piece is named by its seed, colour and place (#11)');
+});
+
+test('warnings stay quiet for props that are right: baubles, a fish that floats (#11)', async () => {
+  // A tree with baubles all round it (more behind than in front), no head: not eyes.
+  const tree = { meta: { name: 'tree' }, build: ({ sd, piece, bead, root }) => {
+    const p = root.part('body');
+    p.add(piece(op.intersect(sd.ellipsoid(0, 0.5, 0, 0.3, 0.5, 0.3), sd.box(0, 0.6, 0, 1, 0.6, 1, 0.001)), 0x3a6b3a, { detail: 30, floor: 0 }));
+    for (let i = 0; i < 7; i++) { const a = i * 0.9 + 2; p.add(bead([Math.sin(a) * 0.29, 0.3 + i * 0.07, Math.cos(a) * 0.29 - 0.05], 0.02, 0xcc3333)); }
+  } };
+  assert.deepEqual((await bake(tree)).info.warnings, []);
+  // A fish meant to float, with its eye beads on a head part facing +Z.
+  const fish = { meta: { name: 'fish', floats: true }, build: ({ sd, piece, bead, root }) => {
+    const h = root.part('head', { at: [0, 0.5, 0] });
+    h.add(piece(sd.ellipsoid(0, 0.5, 0, 0.15, 0.12, 0.3), 0x3366aa, { detail: 30 }));
+    h.add(bead([0.1, 0.55, 0.2], 0.02), bead([-0.1, 0.55, 0.2], 0.02), bead([0, 0.5, -0.29], 0.02, 0x444444, { eye: false }));
+  } };
+  assert.deepEqual((await bake(fish)).info.warnings, []);
+  // The same fish without meta.floats is still warned.
+  assert.match((await bake({ ...fish, meta: { name: 'fish' } })).info.warnings.join(), /floats .* meta\.floats/);
 });
 
 test('CLI: version, help, errors and dry runs', () => {

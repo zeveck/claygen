@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.12.6
+
+- Warnings that props which are already right can clear (#11): beads on a tree or a dresser are no
+  longer taken for eyes (the eye check looks at a `head` part's beads, or at up to four beads on a
+  model with no head; `bead(..., { eye: false })` leaves one out), `meta.floats: true` says a fish,
+  a bird or a wreath is meant to float, and a thin piece is named by its seed, colour and place.
+- Two modelling lessons (#13): grooves on thin pieces go on each surface, never through the middle;
+  lines on a face are a coil seated with `onSurface`, with no carve. And glow strengths that read as
+  flame (about 0.7 to 0.9).
+
 ## v2026.12.12.5
 
 - The set doesn't boil at all now (#9). A quarter of a puppet's boil still made a big tree's outline

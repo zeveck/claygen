@@ -9,6 +9,12 @@ import { sculptPiece } from './sculpt.js';
 import { Part, piece, bead, sampleClip, walkCycle, ease } from './puppet.js';
 import { GlbBuilder, hexToLinear, minMax, quat } from './glb.js';
 
+// A piece named so it can be found in the model file: its seed, colour and the centre of its bounds.
+const pieceName = (pc) => {
+  const b = pc.shape.box, c = [0, 1, 2].map((k) => +((b[k] + b[k + 3]) / 2).toFixed(2));
+  return `piece seed ${pc.opts.seed ?? 1} (#${(pc.colour >>> 0).toString(16).padStart(6, '0')}, at ${c.join(', ')})`;
+};
+
 const CLAY_DEFAULTS = { detail: 1, prints: 0.6, scale: 4, boil: 0.004, shine: 0.3, tint: 0.5, wax: 1 };
 
 function sphere(radius, w = 24, h = 16) {
@@ -56,7 +62,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
         const near = clayShapes.filter((s) => s !== pc.shape && boxes.meet(boxes.pad(s.box, reach), b).every((v, i, a) => i >= 3 || v <= a[i + 3]));
         const g = sculptPiece(pc.shape, { seed: o.seed ?? 1, lumps: o.lumps ?? 1, dents: o.dents ?? 2, detail, floor: o.floor === undefined ? null : o.floor, ao: o.ao ?? 1, others: near });
         if (g.clipped) warnings.push(`${p.name}: a piece was cut off at the edge of its sculpting box`);
-        if (span / g.cell < 4) warnings.push(`${p.name}: a piece is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
+        if (span / g.cell < 4) warnings.push(`${p.name}: ${pieceName(pc)} is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
         if (!g.positions.length) { warnings.push(`${p.name}: a piece came out empty`); continue; }
         list.push({ g, material: { kind: 'clay', colour: pc.colour, ...CLAY_DEFAULTS, ...(o.material || {}) } });
       } else {
@@ -95,10 +101,17 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
   const tall = mx[1] - Math.max(mn[1], 0);
   const scale = height ? height / tall : 1;
   if (mn[1] < -0.05) warnings.push(`it reaches ${(-mn[1]).toFixed(2)} below the floor (y = 0)`);
-  if (mn[1] > 0.01) warnings.push(`it floats ${mn[1].toFixed(2)} above the floor (y = 0)`);
+  // A fish, a bird or a wreath floats by design: meta.floats says so.
+  if (mn[1] > 0.01 && !meta.floats) warnings.push(`it floats ${mn[1].toFixed(2)} above the floor (y = 0); if it's meant to (a fish, a bird, a wreath), say meta.floats: true`);
   if (triangles > 30000) warnings.push(`${triangles} triangles: over 30,000 is heavy for a phone; lower the detail`);
-  const beads = parts.flatMap((p) => p.pieces.filter((x) => x.kind === 'bead'));
-  if (beads.length && beads.reduce((s, b) => s + b.at[2], 0) / beads.length < 0) warnings.push('its eyes face away from +Z: turn it to face +Z');
+  // Eyes: props use beads too (baubles, berries, knobs, buttons). The eyes are the beads on a head, if
+  // the model has one; with no head, a few beads may be eyes, but many are decoration. { eye: false }
+  // leaves a bead out, { eye: true } counts it.
+  const beadsOf = (ps) => ps.flatMap((p) => p.pieces.filter((x) => x.kind === 'bead' && x.opts.eye !== false));
+  const heads = parts.filter((p) => /head|face/i.test(p.name));
+  let eyes = beadsOf(heads);
+  if (!eyes.length) { const all = beadsOf(parts); eyes = all.length <= 4 ? all : all.filter((b) => b.opts.eye === true); }
+  if (eyes.length && eyes.reduce((s, b) => s + b.at[2], 0) / eyes.length < 0) warnings.push('its eyes face away from +Z: turn it to face +Z');
 
   // GLB.
   const B = new GlbBuilder(), J = B.json;

@@ -50,7 +50,16 @@ export function build({ sd, op, piece, bead, root, onSurface, walkCycle, ease })
 | `ao` | 1 | contact shading strength. About 0.6 keeps small ears from going muddy |
 | `material` | | the clay surface: `detail` (marks, 1 normal, 2 rough), `prints` (0..1), `scale` (marks per unit), `boil`, `shine` (0 chalky .. 1 smooth), `tint` (uneven colour), `wax` (glow at the edges), `glow` (a colour this piece gives off, for lamps, embers and windows) and `glowStrength` |
 
-`bead(at, radius, colour)`: a glossy sphere for eyes, buttons and nose beads.
+`bead(at, radius, colour, opts)`: a glossy sphere for eyes, buttons and nose beads. The eye check
+(a warning when the eyes face away from +Z) looks at the beads on a part named `head`, or on a model
+with no head at up to four beads; `{ eye: false }` leaves a bead out (a bauble, a berry, a knob) and
+`{ eye: true }` counts one.
+
+A glowing piece (`material: { glow, glowStrength }`): about 0.7 to 0.9 reads as flame, about 1.1 as
+fairy lights; 2 and over blows out to white.
+
+`meta.floats: true` says a model is meant to float (a fish, a bird, a hanging ornament, a wreath on a
+wall), so it isn't warned about floating above the floor.
 
 Contact shading is baked across pieces: where a head presses on a body, both darken a little.
 
@@ -116,6 +125,14 @@ eyes, brows, nostrils and speckles exactly on a face. Floating details cost a ro
 12. **Lower the head a little into the shoulders** to hide a collar-like neck seam.
 13. **Thin parts made once, placed many times.** Build an ear or a leg about the origin, then
     `op.move`/`op.rotateY`/`op.mirrorX` it into place; or give it its own part and place the part.
+14. **Grooves on thin pieces (fins, leaves, ribbons): carve each surface, never through the middle.**
+    Capsules carved through a fin's middle cut it into strips that read as a comb. Two shallow grooves,
+    one on each side, keep it whole:
+    `for (const s of [-1, 1]) fin = op.carve(0.004, fin, sd.capsule([s * (half + 0.008), y0, z0], [s * (half + 0.004), y1, z1], 0.012));`
+15. **Lines drawn on a face (smiles, mouth lines, stitched seams): a thin coil, no carve.** A coil laid
+    in a carved groove sinks in and out of it and reads as teeth. Seat each of its points with
+    `onSurface` (sink slightly negative, about -0.002) and use 9 or more points so it stays whole:
+    `sd.coil(points.map((p) => onSurface(skull, centre, [p[0] - cx, p[1] - cy, p[2] - cz], -0.002)), 0.011)`.
 
 ## Recipes
 
