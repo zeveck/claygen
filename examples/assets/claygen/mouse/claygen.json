@@ -1,0 +1,81 @@
+{
+  "name": "mouse",
+  "claygenVersion": "2026.12.13.5",
+  "createdAt": "2026-12-13T06:40:14.932Z",
+  "model": {
+    "file": "../../../models/mouse.model.js",
+    "sha1": "16075d650b5996fc6af45a50fe8229bec2da734b"
+  },
+  "detail": 0.55,
+  "height": 0.17,
+  "size": {
+    "width": 0.1126,
+    "height": 0.17,
+    "depth": 0.1229
+  },
+  "triangles": 23736,
+  "parts": [
+    {
+      "name": "body",
+      "parent": "root",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "pieces": 7
+    },
+    {
+      "name": "armL",
+      "parent": "body",
+      "pivot": [
+        0.0281,
+        0.0755,
+        0.0053
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "armR",
+      "parent": "body",
+      "pivot": [
+        -0.0281,
+        0.0755,
+        0.0053
+      ],
+      "pieces": 2
+    },
+    {
+      "name": "head",
+      "parent": "body",
+      "pivot": [
+        0,
+        0.0913,
+        0
+      ],
+      "pieces": 9
+    }
+  ],
+  "poses": [
+    "breathe",
+    "tilt"
+  ],
+  "clips": [
+    {
+      "name": "idle",
+      "fps": 12,
+      "frames": 24,
+      "seconds": 2,
+      "loop": true
+    }
+  ],
+  "reference": "../../../concepts/mouse.png",
+  "look": {
+    "light": "golden",
+    "backdrop": 15654080
+  },
+  "buildSeconds": 0.73,
+  "warnings": [],
+  "notes": [],
+  "creditsUsed": 0
+}

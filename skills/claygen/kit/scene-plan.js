@@ -47,6 +47,7 @@ export function checkScene(mod, have = {}) {
     if (m.turn != null && !(typeof m.turn === 'number' && Number.isFinite(m.turn))) errors.push(`${id}: turn is an angle in radians.`);
     if (m.on != null && m.in != null) errors.push(`${id}: give on or in, not both.`);
     if (m.against != null && m.against !== 'back') errors.push(`${id}: against can only be 'back' (the back wall).`);
+    if (m.touches != null && !(Array.isArray(m.touches) && m.touches.every((t) => typeof t === 'string'))) errors.push(`${id}: touches is a list of the models it touches on purpose, by id.`);
     const info = have[m.model];
     if (info === undefined && !/\.glb$/i.test(m.model)) errors.push(`${id}: no model called ${m.model} (make it first: claygen make <${m.model}.model.js>).`);
     if (info && m.clip != null) {
@@ -56,6 +57,7 @@ export function checkScene(mod, have = {}) {
     specs.push({ ...m, id, offset: m.offset ?? 0, scale: m.scale ?? 1 });
   });
   for (const s of specs) for (const k of ['on', 'in']) if (s[k] != null && !ids.has(s[k])) errors.push(`${s.id}: ${k} '${s[k]}' isn't one of the scene's models.`);
+  for (const s of specs) for (const t of Array.isArray(s.touches) ? s.touches : []) if (!ids.has(t)) errors.push(`${s.id}: touches '${t}' isn't one of the scene's models.`);
   if (!errors.length) { try { placementOrder(specs); } catch (e) { errors.push(e.message); } }
   const cam = scene.camera || {};
   if (cam.target != null && !isVec(cam.target, 3)) errors.push('camera.target is [x, y, z].');

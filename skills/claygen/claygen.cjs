@@ -402,20 +402,24 @@ async function cmdScene(opts) {
   const png = (d) => Buffer.from(String(d).split(",")[1] || "", "base64");
   let msPerFrame = null;
   say("claygen: opening the scene in the browser...");
-  const state = await inBrowser(`index.html?shoot&w=${w}&h=${h}`, {}, "claygenScene", { root: out, wait: 300, work: async (value) => {
+  // Time limits from what the scene costs: loading grows with its models; every later step with how long
+  // the still took (the first frame also compiles the shaders, so it's the slowest).
+  const wait = 60 + 30 * Object.keys(sources).length;
+  const state = await inBrowser(`index.html?shoot&w=${w}&h=${h}`, {}, "claygenScene", { root: out, wait, work: async (value) => {
     fs.mkdirSync(path.join(out, "renders"), { recursive: true });
     say("claygen: the still...");
     let t0 = Date.now();
-    fs.writeFileSync(plan.still, png(await value("__scene.shot(0)")));
+    fs.writeFileSync(plan.still, png(await value("__scene.shot(0)", 300000)));
+    const stillMs = Date.now() - t0, frameLimit = Math.max(60000, stillMs * 4);
     say(`  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     say("claygen: the motion check (frames 5 and 6, one cause off at a time)...");
-    rec.motion = await value("__scene.motion(5)", 600000);
+    rec.motion = await value("__scene.motion(5)", Math.max(120000, stillMs * 12 * 3));   // 12 renders
     if (!ffmpeg) { rec.warnings.push("no loop: it needs ffmpeg on the PATH"); plan.loop = plan.loopSheet = null; return; }
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "claygen-scene-"));
     try {
       t0 = Date.now();
       for (let f = 0; f < frames; f++) {
-        fs.writeFileSync(path.join(tmp, `f${String(f).padStart(4, "0")}.png`), png(await value(`__scene.shot(${f} / 12, ${lw}, ${lh})`)));
+        fs.writeFileSync(path.join(tmp, `f${String(f).padStart(4, "0")}.png`), png(await value(`__scene.shot(${f} / 12, ${lw}, ${lh})`, frameLimit)));
         say(`  loop frame ${f + 1} of ${frames}`);
       }
       msPerFrame = Math.round((Date.now() - t0) / frames);

@@ -33,6 +33,26 @@ const below = (o, root) => { for (let p = o; p; p = p.parent) if (p === root) re
 const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 const clayMats = (root) => { const out = new Set(); root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.userData?.clay) out.add(m); }); return out; };
 
+// What share of `inner`'s surface lies inside `outer`'s shape, deeper than a hair: up to 300 sample points
+// on inner's meshes, each tested with a ray (a point inside first meets the back of outer's surface).
+function insideShare(inner, outer, innerBox) {
+  const pts = [], v = new THREE.Vector3();
+  inner.traverse((o) => { if (o.isMesh && shown(o)) { const pos = o.geometry.attributes.position, step = Math.max(1, Math.floor(pos.count / 120)); for (let k = 0; k < pos.count; k += step) pts.push(v.fromBufferAttribute(pos, k).applyMatrix4(o.matrixWorld).clone()); } });
+  if (!pts.length) return 0;
+  const sample = pts.length > 300 ? pts.filter((_, k) => k % Math.ceil(pts.length / 300) === 0) : pts;
+  const sides = [];
+  outer.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { sides.push([m, m.side]); m.side = THREE.DoubleSide; } });
+  const hair = 0.01 * (innerBox.max.y - innerBox.min.y), dir = new THREE.Vector3(1, 0.123, 0.071).normalize(), ray = new THREE.Raycaster();
+  let inside = 0;
+  for (const p of sample) {
+    ray.set(p, dir);
+    const hit = ray.intersectObject(outer, true).find((h) => h.object.isMesh && h.face);
+    if (hit && hit.distance > hair && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).dot(dir) > 0) inside++;
+  }
+  for (const [m, side] of sides) m.side = side;
+  return inside / sample.length;
+}
+
 // A room shell in clay, built in code: floorboards, a back wall and two side walls with panelling and a
 // dado rail, a rug and a window. Sizes in meters; the back wall's face is at z = back. By default it's big
 // enough that no view the orbit allows sees past its walls (span: the framed shot's width). Nothing in it
@@ -183,12 +203,14 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
   const size = setOpts.size ?? Math.max(1, shotSpec.width * 1.6);
   const L = typeof S.light === 'string' ? { preset: S.light } : (S.light || {});
   const set = claySet(scene, { size, light: L.preset ?? 'studio', backdrop: setOpts.backdrop ?? 0xead2bd, back: -back, shadowSize: setOpts.shadowSize ?? shotSpec.width * 0.8 });
+  if (phone) set.backdrop.material.userData.clay.uClayPrints.value = 0;
   for (const [k, light] of [['key', set.key], ['fill', set.fill], ['rim', set.rim]]) if (L[k] != null) light.intensity = L[k];
   if (L.exposure != null) set.exposure = L.exposure;
   const tg = new THREE.Vector3(...shotSpec.target);
   set.key.position.add(tg); set.rim.position.add(tg); set.key.target.position.copy(tg);
   const random = seeded(meta.name || 'scene');
-  const sceneClay = (colour, o = {}) => clayUnit(clay(colour, { boil: 0, ...o }), 1 / unit, unit);
+  // On phones, no fingerprints anywhere (the costliest part of the clay), the room's clay included.
+  const sceneClay = (colour, o = {}) => clayUnit(clay(colour, { boil: 0, ...o, ...(phone ? { prints: 0 } : {}) }), 1 / unit, unit);
   let room = null;
   if (R) {
     set.backdrop.visible = false; room = buildRoom(R, { back, sceneClay, random, span: shotSpec.width }); scene.add(room.group);
@@ -298,6 +320,18 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
         if (s.clip == null && !s.still && p.info.clips.length) warn.push(`${s.id} has moves (${p.info.clips.map((x) => x.name).join(', ')}) but no clip: choose one, or say still: true`);
         if (!p.info.claygen) notes.push(`${s.id} (${s.model}) isn't a claygen model: it has the clay surface, not sculpted clay`);
       }
+      // Models passing into each other by mistake: not ones placed on or in each other on purpose.
+      const free = all.filter((p) => p.spec.in == null);
+      for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) {
+        const a = free[i], b = free[j], sa = a.spec, sb = b.spec;
+        // On it, or touching it on purpose (two friends holding hands: touches: ['friend']).
+        if (sa.on === sb.id || sb.on === sa.id || (sa.touches || []).includes(sb.id) || (sb.touches || []).includes(sa.id)) continue;
+        const ba = boxOf(a.wrapper), bb = boxOf(b.wrapper);
+        if (!ba.intersectsBox(bb)) continue;
+        const [small, big] = ba.getSize(new THREE.Vector3()).length() < bb.getSize(new THREE.Vector3()).length() ? [a, b] : [b, a];
+        const share = insideShare(small.wrapper, big.wrapper, boxOf(small.wrapper));
+        if (share > 0.03) warn.push(`${small.spec.id} passes into ${big.spec.id} (${Math.round(share * 100)}% of its surface is inside it): move it, or put it on or in ${big.spec.id}`);
+      }
       let triangles = 0;
       scene.traverse((o) => { if (o.isMesh && shown(o)) triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
       if (triangles > 300000) warn.push(`${triangles} triangles in all: over 300,000 is heavy for phones; lower some models' detail`);
@@ -390,8 +424,9 @@ export async function startScenePage({ mod, files, seconds = null, canvas = docu
     addEventListener('resize', () => { resize(innerWidth, innerHeight); limit(); });
     window.claygenScene = { ok: true, name: meta.name, frames: world.frames, fps: world.fps, ...report };
     let real = 0, last = -1, prev = performance.now();
-    // For tests and checks: draw now and return the picture (a screenshot can time out on a busy page).
-    window.__scene = { world, camera, controls, snap: () => { draw(Math.max(0, last), true); return canvas.toDataURL('image/jpeg', 0.9); } };
+    // For tests and checks: draw now (at time t, if given) and return the picture (a screenshot can time
+    // out on a busy page).
+    window.__scene = { world, camera, controls, snap: (t = null) => { const f = t == null ? Math.max(0, last) : world.seek(t); draw(f, true); return canvas.toDataURL('image/jpeg', 0.9); } };
     const loop = (now) => {
       real += Math.min(0.1, (now - prev) / 1000); prev = now;
       const f = Math.floor(real * world.fps) % world.frames;

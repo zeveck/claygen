@@ -40,6 +40,17 @@ second, each one held, with the clay shifting very slightly between frames, as i
   </tr>
 </table>
 
+### A whole scene
+
+<img src="examples/media/cozy-den.jpg" alt="A clay hedgehog and a grey clay mouse with a green scarf and a mug of cocoa stand on a red rug by a little black iron stove with a glowing fire, in a den with panelled walls, a bookshelf and a window with snow falling" width="100%">
+
+<img src="examples/media/cozy-den-loop.webp" alt="The same den moving: the hedgehog and the mouse breathe and shift on twos, the fire flickers gently and snow falls past the window" width="50%">
+
+"A hedgehog and a field mouse share cocoa by a little iron stove in a cozy den, on a snowy night."
+claygen sculpted the three models, then `claygen scene` placed them in a room built in code and
+wrote a folder with a page you can look around in, this still and the loop. The scene file is
+[`examples/scenes/cozy-den.scene.js`](examples/scenes/cozy-den.scene.js).
+
 ### From shapes to clay
 
 <img src="examples/media/breakdown.jpg" alt="The same clay person three times: the baked 3D file alone, then with the clay surface, then with the set's light and the macro lens" width="100%">
@@ -198,6 +209,9 @@ sculpted from, and what claygen made from it.
 - **mushroom-lamp**: a prop, 25 cm, with glowing gills.
 - **puppet**: a character, 30 cm, with idle, walk, hop and wave, and points on its hands and head
   to hang things on.
+- **hedgehog**, **mouse** and **stove**, and the scene that puts them together,
+  [`scenes/cozy-den.scene.js`](examples/scenes/cozy-den.scene.js): run it with
+  `node skills/claygen/claygen.cjs scene examples/scenes/cozy-den.scene.js --dir examples/assets/claygen --out out/cozy-den`.
 
 ---
 

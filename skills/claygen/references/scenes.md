@@ -80,6 +80,7 @@ export function tick({ t, frame, loop, models, set, random, flicker, snow }) {}
 | `still` | part of the set even if it plays a clip: it doesn't boil (a fish tank's water, a clock) |
 | `hero` | what the scene is about: the camera frames the heroes and the lens follows them |
 | `floats` | meant to float: no warning |
+| `touches` | the models it touches or overlaps on purpose, by id (two friends holding hands): no warning for those |
 | `glowLight` | a light at its glowing pieces: `{ colour, intensity, distance, flicker }`, no shadow, flickering slowly |
 
 Models standing on the floor stand on whatever the room put there (the rug, the boards).
@@ -140,7 +141,8 @@ placement first (cheap: edit the scene file and run it again), models only when 
 
 - [ ] **Matches the scene's picture:** the cast, their sizes against each other, the colours.
 - [ ] **Everything stands on something;** nothing sinks into what's under it or passes through
-      something else.
+      something else. The warnings catch a model passing into another by mistake; one placed `on` or
+      `in` another (a fish in its tank) is on purpose, and so is a pair given `touches`.
 - [ ] **The heroes are framed** and sharp; the set may crop at the edges.
 - [ ] **The light is warm and readable;** no part blown out to white.
 - [ ] **The loop:** the puppets move as their clips say, and nothing jumps at the seam.

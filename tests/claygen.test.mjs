@@ -421,6 +421,7 @@ test('scene plan: checks a scene file and says what is wrong in plain words', ()
   assert.match(bad, /on 'nowhere' isn't one of the scene's models/);
   const circle = plan.checkScene({ meta: { name: 'c' }, scene: { models: [{ id: 'a', model: 'ball', on: 'b' }, { id: 'b', model: 'ball', on: 'a' }] } }, have).errors.join();
   assert.match(circle, /in a circle/);
+  assert.match(plan.checkScene({ meta: { name: 't' }, scene: { models: [{ model: 'ball', touches: ['nobody'] }] } }, have).errors.join(), /touches 'nobody' isn't one of the scene's models/);
 });
 
 test('scene plan: loops every clip fits evenly, orbit limits, motion per region, seeded random', () => {
@@ -459,6 +460,9 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
         { id: 'float', model: 'ball', at: [-0.7, 0.3, 0], height: 0.1 },
         { id: 'far', model: 'ball', at: [40, 0], height: 0.1 },
         { id: 'quiet', model: 'blob', at: [-0.3, 0.3], height: 0.1 },
+        { id: 'sunk', model: 'ball', at: [0.12, 0.2, 0], height: 0.15 },
+        { id: 'pal', model: 'ball', at: [-0.7, 0.6], height: 0.2, touches: ['pal2'] },
+        { id: 'pal2', model: 'ball', at: [-0.62, 0.6], height: 0.2 },
       ],
       room: { back: -0.6, panelling: 0xe6d3b0, rug: 0xa8383a },
     };
@@ -473,6 +477,8 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
     import * as mod from './den.scene.js';
     const load = (n) => new Promise((ok, no) => { const b = fs.readFileSync(n + '.glb'); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', ok, no); });
     const w = await buildScene({ mod, load });
+    const phoneWorld = await buildScene({ mod, load, phone: true });
+    const phonePrints = new Set(); phoneWorld.scene.traverse((o) => { if (o.isMesh && o.material.userData?.clay) phonePrints.add(o.material.userData.clay.uClayPrints.value); });
     const box = (id) => new THREE.Box3().setFromObject(w.models[id]);
     const boils = (id) => { const s = new Set(); w.models[id].traverse((o) => { if (o.isMesh && o.material.userData.clay) s.add(o.material.userData.clay.uClayBoil.value); }); return [...s]; };
     const times = () => w.actors.map((a) => +a.action.time.toFixed(4));
@@ -484,7 +490,7 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
     const rep = w.warnings();
     console.log(JSON.stringify({ blobH: box('blob').max.y - box('blob').min.y, blobFoot: box('blob').min.y, tableTop: box('table').max.y,
       blob2Foot: box('blob2').min.y, boilBlob: boils('blob'), boilTable: boils('table'), boilQuiet: boils('quiet'), unit: w.unit, frames: w.frames,
-      t0, t1, held, lights, walls, roomWidth: w.room.width, ticks: mod.ticks.slice(0, 2), crateBoil: crate.material.userData.clay.uClayBoil.value, crateScale: crate.material.userData.clay.uClayScale.value, rep }));`);
+      phonePrints: [...phonePrints], t0, t1, held, lights, walls, roomWidth: w.room.width, ticks: mod.ticks.slice(0, 2), crateBoil: crate.material.userData.clay.uClayBoil.value, crateScale: crate.material.userData.clay.uClayScale.value, rep }));`);
   const r = spawnSync(process.execPath, ['run.mjs'], { cwd: dir, encoding: 'utf8' });
   fs.rmSync(dir, { recursive: true, force: true });
   const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
@@ -498,6 +504,7 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
   assert.equal(o.crateBoil, 0, 'clay made in build() does not boil');
   assert.ok(Math.abs(o.crateScale - 4 / o.unit) < 1e-6, 'and is in the scene\'s clay unit');
   assert.equal(o.frames, 12, 'the loop: the hop clip');
+  assert.deepEqual(o.phonePrints, [0], 'on phones, no fingerprints anywhere, the room included');
   assert.deepEqual(o.t0, [0, 0.25], 'clips start with their offsets');
   assert.deepEqual(o.t1, [0.5, 0.75]);
   assert.deepEqual(o.ticks, [[0, true], [6, true]], 'tick gets the frame and what build returned');
@@ -510,7 +517,10 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
   assert.match(warn, /float floats/);
   assert.match(warn, /far is outside the framed shot/);
   assert.match(warn, /quiet has moves \(hop, nod\) but no clip/);
-  assert.doesNotMatch(warn, /blob floats|blob2|table/, warn);
+  assert.match(warn, /sunk passes into table/, 'a model sunk into another by mistake');
+  assert.doesNotMatch(warn, /pal2? passes into pal/, 'two that touch on purpose (holding hands)');
+  assert.doesNotMatch(warn, /blob passes|passes into blob|blob2|quiet passes|float passes/, 'standing on it is on purpose; apart is apart');
+  assert.doesNotMatch(warn, /blob floats/, warn);
 });
 
 test('CLI scene: checks, dry run, the folder, --embed, and never writes over another folder', async () => {

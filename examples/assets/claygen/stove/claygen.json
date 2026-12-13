@@ -1,0 +1,40 @@
+{
+  "name": "stove",
+  "claygenVersion": "2026.12.13.5",
+  "createdAt": "2026-12-13T06:40:28.609Z",
+  "model": {
+    "file": "../../../models/stove.model.js",
+    "sha1": "e7341f2be215a0fe25a5758878a62603b29dc77d"
+  },
+  "detail": 0.5,
+  "height": 0.45,
+  "size": {
+    "width": 0.2576,
+    "height": 0.45,
+    "depth": 0.2519
+  },
+  "triangles": 26700,
+  "parts": [
+    {
+      "name": "body",
+      "parent": "root",
+      "pivot": [
+        0,
+        0,
+        0
+      ],
+      "pieces": 15
+    }
+  ],
+  "poses": [],
+  "clips": [],
+  "reference": "../../../concepts/stove.png",
+  "look": {
+    "light": "golden",
+    "backdrop": 15654080
+  },
+  "buildSeconds": 0.59,
+  "warnings": [],
+  "notes": [],
+  "creditsUsed": 0
+}

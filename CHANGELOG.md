@@ -1,5 +1,23 @@
 # Changelog
 
+## v2026.12.13.6
+
+Finishes whole scenes (#15):
+
+- A scene warns when a model passes into another by mistake (measured on their real shapes, not their
+  boxes). One placed `on` or `in` another is on purpose (a fish in its tank), and so is a pair given
+  `touches` (two friends holding hands).
+- The scene command's time limits come from what the scene costs: loading from its number of models,
+  each later step from how long the still took. Measured on a real scene of three models: about 5
+  seconds for the still (shaders included) and 1.7 seconds a loop frame on the CPU, about 75 seconds
+  in all for a two-second loop.
+- On phones the scene page has no fingerprints anywhere, the room and backdrop included.
+- `window.__scene.snap(t)` draws the live page at a time.
+- The README shows a whole scene: a hedgehog and a mouse by a stove in a den, with its scene file and
+  models in `examples/`.
+- Checked on claude.ai: a scene made with `--embed` loads as an artifact, with its own copy of
+  three.js and no CDN.
+
 ## v2026.12.13.5
 
 - The preview sheet has a fifth view, low from near the floor, looking up, so the underside of a cap,
