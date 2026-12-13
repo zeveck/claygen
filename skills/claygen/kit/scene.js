@@ -361,9 +361,13 @@ export async function startScenePage({ mod, files, seconds = null, canvas = docu
       return loader.parseAsync(bin.buffer, '');
     };
     const world = await buildScene({ mod, load, phone, seconds, onProgress: (i, n) => { if ($('load')) $('load').textContent = `Loading ${i} of ${n}`; } });
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: !shoot, preserveDrawingBuffer: shoot });
+    // No antialiasing on the canvas: the lens draws into its own multisampled buffer, so it would be wasted.
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: shoot });
     let W = shoot ? Number(q.get('w') || 960) : innerWidth, H = shoot ? Number(q.get('h') || 540) : innerHeight;
-    renderer.setPixelRatio(shoot ? 1 : Math.min(devicePixelRatio, phone ? 1.5 : 2));
+    // At most 1.5 device pixels per CSS pixel: the clay's fingerprints are worked out per pixel, and twice
+    // the resolution would be four times that work for little you can see.
+    let pixelRatio = shoot ? 1 : Math.min(devicePixelRatio, 1.5);
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(W, H, !shoot);
     setupRenderer(renderer, world.set);
     renderer.shadowMap.autoUpdate = false;
@@ -420,20 +424,36 @@ export async function startScenePage({ mod, files, seconds = null, canvas = docu
     };
     Object.assign(controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.6, zoomSpeed: 0.6 });
     limit();
+    // Draw only when something changed: a new stop-motion frame (12 a second), the camera moving, a resize.
+    let dirty = true;
     controls.addEventListener('start', () => { if ($('hint')) $('hint').classList.add('gone'); });
-    addEventListener('resize', () => { resize(innerWidth, innerHeight); limit(); });
+    controls.addEventListener('change', () => { dirty = true; });
+    addEventListener('resize', () => { resize(innerWidth, innerHeight); limit(); dirty = true; });
     window.claygenScene = { ok: true, name: meta.name, frames: world.frames, fps: world.fps, ...report };
     let real = 0, last = -1, prev = performance.now();
     // For tests and checks: draw now (at time t, if given) and return the picture (a screenshot can time
     // out on a busy page).
-    window.__scene = { world, camera, controls, snap: (t = null) => { const f = t == null ? Math.max(0, last) : world.seek(t); draw(f, true); return canvas.toDataURL('image/jpeg', 0.9); } };
+    window.__scene = { world, camera, controls, draws: 0, pixelRatio: () => pixelRatio, snap: (t = null) => { const f = t == null ? Math.max(0, last) : world.seek(t); draw(f, true); return canvas.toDataURL('image/jpeg', 0.9); } };
+    // If drawing is still slow on this computer (frames drawn back to back over 40 ms apart, as while
+    // dragging), drop to one pixel per CSS pixel, without moving the camera. The time between frames counts
+    // the graphics chip's work, which timing the draw call alone wouldn't.
+    const times = [];
+    let drewLast = false, lastDraw = 0;
     const loop = (now) => {
       real += Math.min(0.1, (now - prev) / 1000); prev = now;
       const f = Math.floor(real * world.fps) % world.frames;
       const fresh = f !== last;
-      if (fresh) { world.seek(f / world.fps); last = f; }
-      controls.update();
-      draw(f, fresh);
+      if (fresh) { world.seek(f / world.fps); last = f; dirty = true; }
+      controls.update();   // damping: keeps sending 'change' while the camera settles
+      if (dirty) {
+        if (drewLast) times.push(now - lastDraw);
+        draw(f, fresh); dirty = false; drewLast = true; lastDraw = now; window.__scene.draws++;
+        if (times.length === 24) {
+          const median = times.sort((a, b) => a - b)[12];
+          if (median > 40 && pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); lens.setSize(); dirty = true; }
+          times.length = 0;
+        }
+      } else drewLast = false;
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

@@ -1,6 +1,6 @@
 {
   "name": "claygen",
-  "version": "2026.12.13.6",
+  "version": "2026.12.13.7",
   "private": true,
   "type": "module",
   "description": "Claude Code skill for stop-motion clay 3D models sculpted in code: GLB files, preview sheets and a runtime kit",

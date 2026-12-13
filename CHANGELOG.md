@@ -1,5 +1,13 @@
 # Changelog
 
+## v2026.12.13.7
+
+- A scene's page does much less work. It draws only when something changed (a new pose, 12 a second;
+  the camera moving; a resize) instead of 60 times a second; it doesn't smooth edges twice; it draws at
+  most 1.5 pixels per screen pixel (a high-resolution screen at 2 drew four times the pixels, and the
+  clay's fingerprints are worked out per pixel); and if frames are still slow while you drag, it drops to
+  one pixel per screen pixel by itself.
+
 ## v2026.12.13.6
 
 Finishes whole scenes (#15):
