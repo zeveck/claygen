@@ -276,7 +276,7 @@ test('flicker: steps every few frames, stays within its amount, drifts rather th
   assert.ok(v.every((x) => Math.abs(x - 1) <= 0.1 + 1e-9), 'within ±10%');
   assert.ok(Math.max(...v) - Math.min(...v) > 0.1, 'it does change');
   const steps = v.slice(2).map((x, i) => Math.abs(x - v[i]));
-  assert.ok(Math.max(...steps) < 0.12, `no step jumps across the whole range (${Math.max(...steps).toFixed(3)})`);
+  assert.ok(Math.max(...steps) < 0.035, `each step drifts a little, never jumps (${Math.max(...steps).toFixed(3)})`);
 });
 
 test('applyClay: again gives the same clay, a group goes model by model, glass stays clear', async () => {
@@ -383,6 +383,138 @@ test('warnings stay quiet for props that are right: baubles, a fish that floats 
   assert.match((await bake({ ...fish, meta: { name: 'fish' } })).info.warnings.join(), /floats .* meta\.floats/);
 });
 
+const plan = await import(pathToFileURL(path.join(SKILL, 'kit/scene-plan.js')).href);
+
+test('scene plan: checks a scene file and says what is wrong in plain words', () => {
+  const have = { blob: { height: 0.5, clips: [{ name: 'hop', frames: 12, loop: true }] }, ball: { height: 1, clips: [] } };
+  const ok = plan.checkScene({ meta: { name: 'a' }, scene: { models: [{ model: 'ball' }, { model: 'blob', on: 'ball', clip: 'hop' }, { id: 'b2', model: 'blob', at: [1, 0] }] } }, have);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.specs.map((s) => s.id), ['ball', 'blob', 'b2']);
+  const bad = plan.checkScene({ meta: {}, scene: { models: [{ model: 'frog' }, { model: 'blob', clip: 'swim', height: -1 }, { model: 'blob', on: 'nowhere' }] } }, have).errors.join('\n');
+  assert.match(bad, /meta\.name/);
+  assert.match(bad, /no model called frog \(make it first: claygen make <frog\.model\.js>\)/);
+  assert.match(bad, /has no clip swim \(it has hop\)/);
+  assert.match(bad, /height must be a positive number/);
+  assert.match(bad, /Two models are called blob/);
+  assert.match(bad, /on 'nowhere' isn't one of the scene's models/);
+  const circle = plan.checkScene({ meta: { name: 'c' }, scene: { models: [{ id: 'a', model: 'ball', on: 'b' }, { id: 'b', model: 'ball', on: 'a' }] } }, have).errors.join();
+  assert.match(circle, /in a circle/);
+});
+
+test('scene plan: loops every clip fits evenly, orbit limits, motion per region, seeded random', () => {
+  const have = { a: { clips: [{ name: 'idle', frames: 24, loop: true }, { name: 'odd', frames: 35, loop: true }] }, b: { clips: [{ name: 'look', frames: 36, loop: true }] } };
+  assert.equal(plan.loopFrames([{ model: 'a', clip: 'idle' }, { model: 'b', clip: 'look' }], have), 72);
+  assert.equal(plan.loopFrames([{ model: 'a', clip: 'odd' }, { model: 'b', clip: 'look' }], have), 36, 'too long a common length: the longest clip');
+  assert.equal(plan.loopFrames([{ model: 'a' }], have), 24, 'no clips: two seconds');
+  assert.equal(plan.loopFrames([], have, { seconds: 3 }), 36);
+  const l = plan.orbitLimits({ azimuth: 0.2, polar: 1.2, distance: 4 }, { yaw: 0.5 });
+  assert.deepEqual([l.minAzimuthAngle, l.maxAzimuthAngle], [0.2 - 0.5, 0.2 + 0.5]);
+  assert.ok(l.minDistance < 4 && l.maxDistance > 4 && l.minPolarAngle <= 1.2 && l.maxPolarAngle >= 1.2);
+  const w = 30, h = 10, a = new Uint8Array(w * h * 4), b = new Uint8Array(w * h * 4);
+  b[((9 * w) + 25) * 4] = 200;                               // one bright pixel in the bottom row, right third
+  const r = plan.regionStats(a, b, w, h);
+  assert.equal(r.right.strong, +(1 / 70).toFixed(5)); assert.equal(r.left.strong, 0); assert.equal(r.top.strong, 0);
+  assert.equal(plan.regionStats(a, b, w, h, { topDown: false }).top.strong, +(1 / 90).toFixed(5), 'rows read bottom-up');
+  const x = plan.seeded('den'), y = plan.seeded('den'), z = plan.seeded('other');
+  const xs = [x(), x(), x()];
+  assert.deepEqual(xs, [y(), y(), y()]); assert.notDeepEqual(xs, [z(), z(), z()]);
+});
+
+test('kit scene.js: sizes, placement, clay unit, the set still, clips with offsets, tick, warnings', async () => {
+  const dir = kitDir();
+  const ball = { meta: { name: 'ball' }, build: ({ sd, op, piece, root }) => { root.part('body').add(piece(op.intersect(sd.sphere(0, 0.5, 0, 0.5), sd.box(0, 0.6, 0, 1, 0.6, 1, 0.001)), 0xcc9966, { detail: 20, floor: 0 })); } };
+  fs.writeFileSync(path.join(dir, 'blob.glb'), (await bake(blob, { height: 0.5 })).glb);
+  fs.writeFileSync(path.join(dir, 'ball.glb'), (await bake(ball, { height: 1 })).glb);
+  fs.writeFileSync(path.join(dir, 'den.scene.js'), `
+    export const meta = { name: 'test-den' };
+    export const scene = {
+      models: [
+        { id: 'table', model: 'ball', height: 0.5 },
+        { id: 'blob', model: 'blob', on: 'table', clip: 'hop', hero: true, height: 0.2 },
+        { id: 'blob2', model: 'blob', at: [0.5, 0.5], clip: 'hop', offset: 0.25, height: 0.2, hero: true },
+        { id: 'float', model: 'ball', at: [-0.7, 0.3, 0], height: 0.1 },
+        { id: 'far', model: 'ball', at: [40, 0], height: 0.1 },
+        { id: 'quiet', model: 'blob', at: [-0.3, 0.3], height: 0.1 },
+      ],
+      room: { back: -0.6, panelling: 0xe6d3b0, rug: 0xa8383a },
+    };
+    export const ticks = [];
+    export function build({ clay, add, THREE }) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), clay(0x888888)); m.name = 'crate'; m.position.set(-2, 0.05, 0); add(m); return { crate: m }; }
+    export function tick({ frame, crate }) { ticks.push([frame, !!crate]); }`);
+  fs.writeFileSync(path.join(dir, 'run.mjs'), `
+    import fs from 'node:fs';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { buildScene } from './kit/scene.js';
+    import * as mod from './den.scene.js';
+    const load = (n) => new Promise((ok, no) => { const b = fs.readFileSync(n + '.glb'); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', ok, no); });
+    const w = await buildScene({ mod, load });
+    const box = (id) => new THREE.Box3().setFromObject(w.models[id]);
+    const boils = (id) => { const s = new Set(); w.models[id].traverse((o) => { if (o.isMesh && o.material.userData.clay) s.add(o.material.userData.clay.uClayBoil.value); }); return [...s]; };
+    const times = () => w.actors.map((a) => +a.action.time.toFixed(4));
+    w.seek(0); const t0 = times(); w.seek(0.5); const t1 = times();
+    const crate = w.scene.getObjectByName('crate');
+    const rep = w.warnings();
+    console.log(JSON.stringify({ blobH: box('blob').max.y - box('blob').min.y, blobFoot: box('blob').min.y, tableTop: box('table').max.y,
+      blob2Foot: box('blob2').min.y, boilBlob: boils('blob'), boilTable: boils('table'), boilQuiet: boils('quiet'), unit: w.unit, frames: w.frames,
+      t0, t1, ticks: mod.ticks.slice(0, 2), crateBoil: crate.material.userData.clay.uClayBoil.value, crateScale: crate.material.userData.clay.uClayScale.value, rep }));`);
+  const r = spawnSync(process.execPath, ['run.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  assert.ok(o.rep, r.stderr);
+  assert.ok(Math.abs(o.blobH - 0.2) < 0.01, `shown at its height (${o.blobH})`);
+  assert.ok(Math.abs(o.blobFoot - o.tableTop) < 0.01, `stands on the table (${o.blobFoot} on ${o.tableTop})`);
+  assert.ok(o.blob2Foot > 0.005 && o.blob2Foot < 0.02, `stands on the rug, not under it (${o.blob2Foot})`);
+  assert.ok(o.boilBlob.every((b) => b > 0), 'the puppet boils');
+  assert.deepEqual(o.boilTable, [0], 'the set does not');
+  assert.deepEqual(o.boilQuiet, [0], 'a puppet with no clip chosen stands still');
+  assert.equal(o.crateBoil, 0, 'clay made in build() does not boil');
+  assert.ok(Math.abs(o.crateScale - 4 / o.unit) < 1e-6, 'and is in the scene\'s clay unit');
+  assert.equal(o.frames, 12, 'the loop: the hop clip');
+  assert.deepEqual(o.t0, [0, 0.25], 'clips start with their offsets');
+  assert.deepEqual(o.t1, [0.5, 0.75]);
+  assert.deepEqual(o.ticks, [[0, true], [6, true]], 'tick gets the frame and what build returned');
+  const warn = o.rep.warnings.join('\n');
+  assert.match(warn, /float floats/);
+  assert.match(warn, /far is outside the framed shot/);
+  assert.match(warn, /quiet has moves \(hop, nod\) but no clip/);
+  assert.doesNotMatch(warn, /blob floats|blob2|table/, warn);
+});
+
+test('CLI scene: checks, dry run, the folder, --embed, and never writes over another folder', async () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'models/blob'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'models/blob/blob.glb'), (await bake(blob, { height: 0.2 })).glb);
+  fs.writeFileSync(path.join(dir, 'models/blob/claygen.json'), JSON.stringify({ name: 'blob', height: 0.2, clips: [{ name: 'hop', frames: 12, loop: true }, { name: 'nod', frames: 5, loop: false }] }));
+  fs.writeFileSync(path.join(dir, 'den.scene.js'), "export const meta = { name: 'Den <1>', title: 'Den & <1>' };\nexport const scene = { models: [{ model: 'blob', clip: 'hop', hero: true }] };\n");
+  fs.writeFileSync(path.join(dir, 'bad.scene.js'), "export const meta = { name: 'bad' };\nexport const scene = { models: [{ model: 'frog' }, { model: 'blob', clip: 'swim' }] };\n");
+  const bad = cli(['scene', 'bad.scene.js', '--dir', 'models'], dir);
+  assert.equal(bad.json.success, false);
+  assert.match(bad.json.error, /no model called frog \(make it first/); assert.match(bad.json.error, /no clip swim/);
+  const dry = cli(['scene', 'den.scene.js', '--dir', 'models', '--dry-run'], dir);
+  assert.equal(dry.json.success, true, dry.stdout + dry.stderr);
+  assert.equal(dry.json.frames, 12); assert.equal(dry.json.out, path.join(dir, 'scenes/den-1'));
+  assert.ok(!fs.existsSync(path.join(dir, 'scenes')), 'a dry run writes nothing');
+  const made = cli(['scene', 'den.scene.js', '--dir', 'models', '--no-render'], dir);
+  assert.equal(made.json.success, true, made.stdout + made.stderr);
+  const out = path.join(dir, 'scenes/den-1'), html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+  assert.match(html, /<title>Den &amp; &lt;1&gt;<\/title>/, 'the title is escaped');
+  const map = JSON.parse(html.match(/<script type="importmap">(.*?)<\/script>/s)[1]).imports;
+  for (const f of [map.three, map['three/addons/'] + 'controls/OrbitControls.js', './vendor/claygen/kit/scene.js', './vendor/claygen/kit/scene-plan.js', './scene.js', './models/blob.glb']) assert.ok(fs.existsSync(path.join(out, f)), `the folder has ${f}`);
+  assert.deepEqual(JSON.parse(html.match(/id="config">(.*?)<\/script>/s)[1]), { files: { blob: 'models/blob.glb' }, seconds: null });
+  const rec = JSON.parse(fs.readFileSync(path.join(out, 'claygen-scene.json'), 'utf8'));
+  assert.equal(rec.models[0].clip, 'hop'); assert.ok(!JSON.stringify(rec).includes(dir), 'no private paths in the record');
+  const emb = cli(['scene', 'den.scene.js', '--dir', 'models', '--no-render', '--embed'], dir);
+  assert.equal(emb.json.success, true, emb.stdout);
+  assert.ok(!fs.existsSync(path.join(out, 'models/blob.glb')), 'remade: the old model file is gone');
+  const j = JSON.parse(fs.readFileSync(path.join(out, 'models/blob.glb.json'), 'utf8'));
+  assert.ok(Buffer.from(j.glb, 'base64').equals(fs.readFileSync(path.join(dir, 'models/blob/blob.glb'))), 'the embedded model is the same bytes');
+  fs.mkdirSync(path.join(dir, 'mine')); fs.writeFileSync(path.join(dir, 'mine/notes.txt'), 'mine');
+  const clash = cli(['scene', 'den.scene.js', '--dir', 'models', '--no-render', '--out', 'mine'], dir);
+  assert.match(clash.json.error, /already has other things in it/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('CLI: version, help, errors and dry runs', () => {
   const v = cli(['--version']);
   assert.equal(v.json.success, true);
@@ -448,7 +580,7 @@ test('every command and option is in the help, SKILL.md and the README', () => {
   const help = cli(['--help']).stdout;
   const skill = fs.readFileSync(path.join(SKILL, 'SKILL.md'), 'utf8'), readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   const flags = [...new Set(help.match(/--[a-z][a-z-]+/g))].filter((f) => !['--version', '--help'].includes(f));
-  const commands = ['make', 'preview', 'render', 'inspect', 'kit'];
+  const commands = ['make', 'preview', 'render', 'inspect', 'kit', 'scene'];
   assert.ok(flags.length >= 15);
   for (const f of flags) { assert.ok(skill.includes(`\`${f}`), `SKILL.md has ${f}`); assert.ok(readme.includes(`\`${f}`), `README has ${f}`); }
   for (const c of commands) { assert.ok(skill.includes(`\`${c} `), `SKILL.md has ${c}`); assert.ok(readme.includes(`\`${c} `), `README has ${c}`); }

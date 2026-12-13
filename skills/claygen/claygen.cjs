@@ -13,7 +13,7 @@ const { pathToFileURL } = require("node:url");
 
 const SKILL_DIR = __dirname;
 const VERSION = JSON.parse(fs.readFileSync(path.join(SKILL_DIR, "..", ".claude-plugin", "plugin.json"), "utf8")).version;
-const SIZES = { small: [480, 360], sd: [640, 480], hd: [1280, 720], square: [720, 720] };
+const SIZES = { small: [480, 360], sd: [640, 480], wide: [960, 540], hd: [1280, 720], square: [720, 720] };
 
 const HELP = `claygen ${VERSION}: stop-motion clay models sculpted in code
 
@@ -25,6 +25,8 @@ Commands
   render <name|file.glb>  A still (--still <frame>) or a loop (--loop, needs ffmpeg) on the set
   inspect <name|file.glb> Size, parts, triangles, clips (instant)
   kit <folder>            Copy the runtime kit and three.js into a game or page
+  scene <scene.js>        Put models made with make into a whole scene: a folder with an interactive
+                          page, a still, a looping WebP and a motion check (see references/scenes.md)
 
 Options
   --dir <path>        Where model folders go (default assets/claygen)
@@ -38,10 +40,14 @@ Options
   --clip <name>       The clip for render
   --still <frame>     render: one frame (default 0)
   --loop              render: every frame of --clip as an animated WebP (needs ffmpeg)
-  --size <s>          render: small, sd, hd, square or WxH (default small)
+  --size <s>          render: small, sd, wide, hd, square or WxH (default small; scene: wide)
   --light <preset>    studio, morning, golden, overcast or night
   --turn <radians>    render: turn the model (default -0.45, three-quarter)
-  --out <file>        render: where to write (default <folder>/renders/...)
+  --out <file>        render: where to write (default <folder>/renders/...); scene: the folder
+                      (default scenes/<name>)
+  --seconds <n>       scene: the loop's length (default: one every clip fits into evenly)
+  --embed             scene: models as .glb.json text files, for hosts that won't serve .glb
+  --no-render         scene: write the folder only (no browser)
   --dry-run           Say what would happen, without sculpting or opening a browser
   --version, --help
 
@@ -54,8 +60,8 @@ const emit = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
 
 function parseArgs(argv) {
   const opts = { _: [] };
-  const flags = new Set(["draft", "no-preview", "loop", "dry-run", "version", "help"]);
-  const valued = new Set(["dir", "name", "height", "detail", "reference", "clips", "clip", "still", "size", "light", "turn", "out"]);
+  const flags = new Set(["draft", "no-preview", "loop", "dry-run", "version", "help", "embed", "no-render"]);
+  const valued = new Set(["dir", "name", "height", "detail", "reference", "clips", "clip", "still", "size", "light", "turn", "out", "seconds"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { opts._.push(a); continue; }
@@ -116,8 +122,9 @@ function resolveTarget(opts, target) {
 
 // --- The browser (playwright-cli) ---------------------------------------------------------------
 
-function serve(files) {
-  const types = { ".html": "text/html", ".js": "text/javascript", ".glb": "model/gltf-binary", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
+// Serve root (the skill folder, or a scene's folder) and a few named files, to this computer only.
+function serve(files, root = SKILL_DIR) {
+  const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".glb": "model/gltf-binary", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
   const server = http.createServer((req, res) => {
     const host = String(req.headers.host || "").replace(/:\d+$/, "");
     if (!["127.0.0.1", "localhost", "[::1]"].includes(host)) { res.writeHead(403); res.end(); return; }
@@ -125,8 +132,8 @@ function serve(files) {
     if (!url || url.includes("\0")) { res.writeHead(400); res.end(); return; }
     let file = files[url];
     if (!file) {
-      file = path.join(SKILL_DIR, path.normalize(url));
-      if (!file.startsWith(SKILL_DIR + path.sep)) { res.writeHead(403); res.end(); return; }
+      file = path.join(root, path.normalize(url));
+      if (!file.startsWith(root + path.sep)) { res.writeHead(403); res.end(); return; }
     }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); res.end(); return; }
@@ -137,9 +144,9 @@ function serve(files) {
   return new Promise((ok, fail) => { server.once("error", fail); server.listen(0, "127.0.0.1", () => ok(server)); });
 }
 
-function playwright(args, cwd) {
+function playwright(args, cwd, timeout = 120000) {
   return new Promise((ok, fail) => {
-    execFile("playwright-cli", args, { encoding: "utf8", timeout: 120000, maxBuffer: 256 * 1024 * 1024, cwd }, (err, stdout, stderr) => {
+    execFile("playwright-cli", args, { encoding: "utf8", timeout, maxBuffer: 256 * 1024 * 1024, cwd }, (err, stdout, stderr) => {
       if (err && err.code === "ENOENT") { fail(new ClaygenError("Previews and renders need playwright-cli: npm install -g @playwright/cli, then npx playwright install chromium. Use --no-preview to skip.")); return; }
       ok(`${stdout || ""}${stderr || ""}`);
     });
@@ -148,11 +155,12 @@ function playwright(args, cwd) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Open a page, wait for window[flag], optionally screenshot a canvas, and always close the browser.
-async function inBrowser(page, files, flag, { screenshot = null, evalToFile = null, wait = 180 } = {}) {
+// work(value): more steps in the open page; value(expr, timeoutMs) evaluates expr there and returns it.
+async function inBrowser(page, files, flag, { screenshot = null, evalToFile = null, wait = 180, root = SKILL_DIR, work = null } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "claygen-"));
   const config = path.join(tmp, "cli.config.json");
   fs.writeFileSync(config, JSON.stringify({ browser: { browserName: "chromium", launchOptions: { headless: true, args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] } }, outputDir: tmp }));
-  const server = await serve(files);
+  const server = await serve(files, root);
   const session = `-s=claygen-${process.pid}`;
   // If claygen is stopped (Ctrl-C, or a tool's time limit), close its browser on the way out.
   const bail = () => { try { execFileSync("playwright-cli", [session, "close"], { stdio: "ignore", timeout: 15000, cwd: tmp }); } catch {} process.exit(130); };
@@ -170,11 +178,22 @@ async function inBrowser(page, files, flag, { screenshot = null, evalToFile = nu
     }
     if (!state) throw new ClaygenError("The page didn't finish rendering.");
     if (state.error) throw new ClaygenError(`The page couldn't render: ${state.error.split("\n")[0]}`);
-    await playwright([session, "resize", "4000", "4000"], tmp);
+    if (!work) await playwright([session, "resize", "4000", "4000"], tmp);
     if (screenshot) {
       fs.mkdirSync(path.dirname(screenshot.file), { recursive: true });
       await playwright([session, "screenshot", screenshot.selector, "--filename", screenshot.file], tmp);
       if (!fs.existsSync(screenshot.file)) throw new ClaygenError("The screenshot wasn't saved.");
+    }
+    if (work) {
+      let n = 0;
+      const value = async (expr, timeout = 120000) => {
+        const f = path.join(tmp, `value-${n++}.json`);
+        const r = await playwright([session, "eval", `JSON.stringify(${expr})`, "--filename", f], tmp, timeout);
+        if (!fs.existsSync(f)) throw new ClaygenError(`The page didn't answer: ${r.trim().split("\n").slice(-2).join(" ")}`);
+        const raw = fs.readFileSync(f, "utf8"); fs.rmSync(f, { force: true });
+        return JSON.parse(JSON.parse(raw.replace(/^[^"[]*/, "")));
+      };
+      await work(value, state);
     }
     if (evalToFile) {
       const f = path.join(tmp, "frames.json");
@@ -301,13 +320,128 @@ async function cmdKit(opts) {
   return { success: true, into: out, kit: path.join(out, "kit"), three: path.join(out, "three"), note: "Point the page's import map at three/three.module.js and three/addons/, relative to the page (see references/runtime.md)." };
 }
 
+// --- Scenes ------------------------------------------------------------------------------------
+
+const kitUrl = (f) => pathToFileURL(path.join(SKILL_DIR, "kit", f)).href;
+const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+async function cmdScene(opts) {
+  const file = opts._[1];
+  if (!file) throw new ClaygenError("Name a scene file: claygen scene <scene.js>");
+  if (!fs.existsSync(file)) throw new ClaygenError(`File not found: ${file}`);
+  const abs = path.resolve(file);
+  const mod = await import(`${pathToFileURL(abs).href}?t=${Date.now()}`);
+  const { checkScene, loopFrames } = await import(kitUrl("scene-plan.js"));
+  const meta = mod.meta || {};
+  // The models: by name, made with make in --dir; or a .glb path, relative to the scene file.
+  const have = {}, sources = {}, errors = [];
+  for (const m of (mod.scene && Array.isArray(mod.scene.models) ? mod.scene.models : [])) {
+    if (!m || typeof m.model !== "string" || m.model in sources) continue;
+    if (/\.glb$/i.test(m.model)) {
+      const f = path.resolve(path.dirname(abs), m.model);
+      if (fs.existsSync(f)) { sources[m.model] = f; have[m.model] = null; } else errors.push(`${m.model}: file not found.`);
+      continue;
+    }
+    const dir = path.join(baseDir(opts), m.model), glb = path.join(dir, `${m.model}.glb`);
+    if (!fs.existsSync(glb)) continue;
+    const j = readJson(path.join(dir, "claygen.json"));
+    sources[m.model] = glb;
+    have[m.model] = j ? { height: j.height, clips: j.clips || [] } : null;
+  }
+  const check = checkScene(mod, have);
+  errors.push(...check.errors);
+  if (errors.length) throw new ClaygenError(errors.join(" "));
+  const name = safeName(meta.name);
+  const out = path.resolve(opts.out || path.join("scenes", name));
+  const seconds = opts.seconds != null ? Number(opts.seconds) : null;
+  if (seconds != null && !(seconds > 0)) throw new ClaygenError("--seconds must be a positive number.");
+  const [w, h] = SIZES[opts.size || "wide"] || String(opts.size).split("x").map(Number);
+  if (!(w > 0 && h > 0)) throw new ClaygenError(`Unknown --size ${opts.size}: use ${Object.keys(SIZES).join(", ")} or WxH.`);
+  const frames = loopFrames(check.specs, have, { seconds: seconds ?? (mod.scene.seconds ?? null) });
+  const embed = !!opts.embed;
+  const fileOf = {};
+  for (const [model, src] of Object.entries(sources)) fileOf[model] = `models/${safeName(path.basename(src, ".glb"))}.glb${embed ? ".json" : ""}`;
+  const record = path.join(out, "claygen-scene.json");
+  if (fs.existsSync(out) && fs.readdirSync(out).length && !fs.existsSync(record)) throw new ClaygenError(`${out} already has other things in it: choose another --out.`);
+  const plan = { name, out, page: path.join(out, "index.html"), still: opts["no-render"] ? null : path.join(out, "renders", "still.png"), loop: opts["no-render"] ? null : path.join(out, "renders", "loop.webp"), loopSheet: opts["no-render"] ? null : path.join(out, "renders", "loop-sheet.png"), models: Object.keys(sources), frames, seconds: +(frames / 12).toFixed(3), size: [w, h], embed };
+  if (opts["dry-run"]) return { success: true, dryRun: true, ...plan };
+
+  // The folder: the page, the scene file, the models, and the kit with three.js. Nothing from outside it.
+  say(`claygen: writing the scene folder ${out}...`);
+  if (fs.existsSync(record)) fs.rmSync(path.join(out, "models"), { recursive: true, force: true });
+  fs.mkdirSync(path.join(out, "models"), { recursive: true });
+  fs.cpSync(path.join(SKILL_DIR, "kit"), path.join(out, "vendor", "claygen", "kit"), { recursive: true });
+  fs.cpSync(path.join(SKILL_DIR, "vendor"), path.join(out, "vendor", "claygen", "three"), { recursive: true });
+  for (const [model, src] of Object.entries(sources)) {
+    const dest = path.join(out, fileOf[model]);
+    if (embed) fs.writeFileSync(dest, JSON.stringify({ glb: fs.readFileSync(src).toString("base64") }));
+    else fs.copyFileSync(src, dest);
+  }
+  fs.copyFileSync(abs, path.join(out, "scene.js"));
+  const title = meta.title || name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const page = fs.readFileSync(path.join(SKILL_DIR, "viewer", "scene.html"), "utf8")
+    .replaceAll("{{TITLE}}", escHtml(title))
+    .replace("{{CONFIG}}", JSON.stringify({ files: fileOf, seconds }).replace(/</g, "\\u003c"));
+  fs.writeFileSync(plan.page, page);
+  const models = check.specs.map((s) => ({ id: s.id, model: s.model, file: fileOf[s.model], height: s.height ?? (have[s.model] && have[s.model].height) ?? null, scale: s.scale, clip: s.clip ?? null, still: !!s.still || s.clip == null, hero: !!s.hero }));
+  const rec = { name, title, claygenVersion: VERSION, createdAt: new Date().toISOString(), scene: "scene.js", page: "index.html", models, loop: { frames, fps: 12, seconds: plan.seconds }, embed, private: !!meta.private, renders: {}, warnings: [], notes: [], motion: null };
+  const save = () => fs.writeFileSync(record, `${JSON.stringify(rec, null, 2)}\n`);
+  save();
+  const open = `python3 -m http.server 8000 --bind 127.0.0.1 --directory ${JSON.stringify(out)}  (then open http://127.0.0.1:8000)`;
+  if (opts["no-render"]) return { success: true, ...plan, warnings: [], open, private: rec.private };
+
+  // The still, the motion check and the loop, all from the page itself in its shoot mode.
+  let ffmpeg = true;
+  try { execFileSync("ffmpeg", ["-hide_banner", "-version"], { stdio: "pipe" }); } catch { ffmpeg = false; }
+  const [lw, lh] = [Math.round(w / 2 / 2) * 2, Math.round(h / 2 / 2) * 2];
+  const png = (d) => Buffer.from(String(d).split(",")[1] || "", "base64");
+  let msPerFrame = null;
+  say("claygen: opening the scene in the browser...");
+  const state = await inBrowser(`index.html?shoot&w=${w}&h=${h}`, {}, "claygenScene", { root: out, wait: 300, work: async (value) => {
+    fs.mkdirSync(path.join(out, "renders"), { recursive: true });
+    say("claygen: the still...");
+    let t0 = Date.now();
+    fs.writeFileSync(plan.still, png(await value("__scene.shot(0)")));
+    say(`  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    say("claygen: the motion check (frames 5 and 6, one cause off at a time)...");
+    rec.motion = await value("__scene.motion(5)", 600000);
+    if (!ffmpeg) { rec.warnings.push("no loop: it needs ffmpeg on the PATH"); plan.loop = plan.loopSheet = null; return; }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "claygen-scene-"));
+    try {
+      t0 = Date.now();
+      for (let f = 0; f < frames; f++) {
+        fs.writeFileSync(path.join(tmp, `f${String(f).padStart(4, "0")}.png`), png(await value(`__scene.shot(${f} / 12, ${lw}, ${lh})`)));
+        say(`  loop frame ${f + 1} of ${frames}`);
+      }
+      msPerFrame = Math.round((Date.now() - t0) / frames);
+      execFileSync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-framerate", "12", "-i", path.join(tmp, "f%04d.png"), "-loop", "0", "-quality", "82", plan.loop], { stdio: "pipe" });
+      // Eight frames from across the loop on one sheet, to check by eye (a WebP shows only its first frame).
+      const every = Math.max(1, Math.floor(frames / 8));
+      execFileSync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-i", path.join(tmp, "f%04d.png"), "-vf", `select=not(mod(n\\,${every})),tile=4x2:padding=4:color=black`, "-frames:v", "1", plan.loopSheet], { stdio: "pipe" });
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } });
+  rec.warnings.unshift(...(state.warnings || []));
+  rec.notes = state.notes || [];
+  rec.triangles = state.triangles;
+  rec.unit = state.unit;
+  // The set should hold still between frames: under 0.1% of its pixels changing strongly (claygen#10).
+  const setMotion = rec.motion ? Math.max(...Object.values(rec.motion.set).map((r) => r.strong)) : null;
+  if (setMotion != null && setMotion > 0.001) {
+    const worst = Object.entries(rec.motion.set).sort((a, b) => b[1].strong - a[1].strong)[0][0];
+    rec.warnings.push(`the set moves between frames: ${(setMotion * 100).toFixed(2)}% of the ${worst} region's pixels change strongly (aim under 0.1%); see motion in claygen-scene.json`);
+  }
+  rec.renders = { still: "renders/still.png", loop: plan.loop ? "renders/loop.webp" : null, loopSheet: plan.loopSheet ? "renders/loop-sheet.png" : null, size: [w, h], loopSize: [lw, lh] };
+  save();
+  return { success: true, ...plan, triangles: rec.triangles, unit: rec.unit, setMotion, msPerLoopFrame: msPerFrame, warnings: rec.warnings, notes: rec.notes, open, private: rec.private, creditsUsed: 0 };
+}
+
 async function main() {
   let opts;
   try { opts = parseArgs(process.argv.slice(2)); } catch (e) { emit({ success: false, error: e.message }); process.exitCode = 1; return; }
   if (opts.version) { emit({ success: true, version: VERSION }); return; }
   const cmd = opts._[0];
   if (!cmd || opts.help || cmd === "help") { process.stdout.write(`${HELP}\n`); return; }
-  const commands = { make: cmdMake, preview: cmdPreview, render: cmdRender, inspect: cmdInspect, kit: cmdKit };
+  const commands = { make: cmdMake, preview: cmdPreview, render: cmdRender, inspect: cmdInspect, kit: cmdKit, scene: cmdScene };
   try {
     if (!commands[cmd]) throw new ClaygenError(`Unknown command: ${cmd}. Run --help for the list.`);
     emit(await commands[cmd](opts));

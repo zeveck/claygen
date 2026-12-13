@@ -1,9 +1,9 @@
 ---
 name: claygen
-description: Make stop-motion clay (claymation, plasticine) 3D models in code - characters, creatures and props sculpted from soft shapes with finger marks, lumps and thumb dents, posed and animated on twos (walk, hop, wave, idle), baked to one game-ready GLB each with a preview sheet, plus a runtime kit that gives a three.js game or page the clay surface, the boil, the miniature set and the macro lens. No API key or paid service. Use when someone asks for clay, claymation, plasticine or stop-motion 3D models or characters, or a game with a stop-motion clay look.
+description: Make stop-motion clay (claymation, plasticine) 3D models in code - characters, creatures and props sculpted from soft shapes with finger marks, lumps and thumb dents, posed and animated on twos (walk, hop, wave, idle), baked to one game-ready GLB each with a preview sheet, plus a runtime kit that gives a three.js game or page the clay surface, the boil, the miniature set and the macro lens. Also whole scenes: several models placed in a room built in code, as an interactive page with a still and a looping WebP. No API key or paid service. Use when someone asks for clay, claymation, plasticine or stop-motion 3D models, characters or scenes (dioramas), or a game with a stop-motion clay look.
 disable-model-invocation: false
 allowed-tools: "Bash(node ${CLAUDE_SKILL_DIR}/claygen.cjs *), Bash(node */claygen/claygen.cjs *)"
-argument-hint: <what to make> [--height meters] [--reference picture.png] [--draft]
+argument-hint: <what to make> [--height meters] [--reference picture.png] [--draft] [--scene]
 ---
 
 # claygen
@@ -51,6 +51,21 @@ Ask the user questions in plain words in your reply. Never use a question tool.
    first one is never the one to deliver. Stop when it reads clearly as clay and as its picture.
 7. **Deliver** without `--draft`, and tell the user where the files are.
 
+## Whole scenes
+
+Several subjects in a place ("a gecko and a frog in a cozy Christmas den", "a diorama of a
+snail's garden"), or `--scene`, mean a whole scene: the models placed together in a room built in
+code, delivered as a folder with an interactive page, a still and a looping WebP. **Read
+`references/scenes.md` first.** In short:
+
+- **Say the plan before making anything:** the cast and key props you'll sculpt (by default up to 3
+  characters and 4 props), what you'll build in code, and how long it will take.
+- Sculpt each model with the loop above, then write a scene file and run
+  `node ${CLAUDE_SKILL_DIR}/claygen.cjs scene <scene.js>`. Check the still, the loop sheet, the
+  warnings and the motion check against the scene checklist in scenes.md.
+- **Offer to share it; never share or publish it on your own,** and never offer for a scene marked
+  `meta.private`.
+
 ## Check every sheet against this
 
 Look at the frames, not the code.
@@ -87,6 +102,7 @@ Look at the frames, not the code.
 | `render <name or file.glb>` | A still (`--still <frame>`) or a loop (`--loop --clip <name>`, needs ffmpeg) on the set |
 | `inspect <name or file.glb>` | Size, parts, triangles, clips (instant) |
 | `kit <folder>` | Copy the runtime kit and three.js into a game or page |
+| `scene <scene.js>` | Place models in a scene: a folder with the page, `renders/still.png`, `loop.webp`, `loop-sheet.png` and `claygen-scene.json` (see `references/scenes.md`) |
 
 | Option | Meaning |
 |---|---|
@@ -101,10 +117,13 @@ Look at the frames, not the code.
 | `--clip <name>` | The clip for `render` |
 | `--still <frame>` | `render`: one frame (default 0) |
 | `--loop` | `render`: every frame of `--clip`, as an animated WebP |
-| `--size <s>` | `render`: `small`, `sd`, `hd`, `square` or `WxH` (default `small`) |
+| `--size <s>` | `render`: `small`, `sd`, `wide`, `hd`, `square` or `WxH` (default `small`; `scene`: `wide`) |
 | `--light <preset>` | `studio`, `morning`, `golden`, `overcast` or `night` |
 | `--turn <radians>` | `render`: turn the model (default -0.45, three-quarter) |
-| `--out <file>` | `render`: where to write |
+| `--out <file>` | `render`: where to write; `scene`: the folder (default `scenes/<name>`) |
+| `--seconds <n>` | `scene`: the loop's length (default: one every clip fits evenly) |
+| `--embed` | `scene`: models as `.glb.json` text, for hosts that won't serve `.glb` (Claude artifacts) |
+| `--no-render` | `scene`: write the folder only, without a browser |
 | `--dry-run` | Say what would happen, without sculpting or opening a browser |
 
 Previews and renders need `playwright-cli` (`npm install -g @playwright/cli`, then
@@ -132,7 +151,9 @@ from anything else (that becomes `bear-v2`).
 - `references/puppets.md`: poses, clips on twos, walk cycles, hops, loops that close.
 - `references/concepts.md`: concept pictures to sculpt from, with imagegen2 or without.
 - `references/runtime.md`: using the GLBs in a three.js game or page with the kit: the clay
-  surface, the boil, the clock, the set, the lens, phones.
+  surface, the boil, the clock, the set, the lens, lights, phones.
+- `references/scenes.md`: whole scenes: the plan, the scene file, the command, the checklist and
+  sharing. **Read before making a scene.**
 
 claygen learned its look from claymation (github.com/fournarin/claymation, MIT, by Narinthon
 Yangngam); the checklist and many lessons here are adapted from its SKILL.md.

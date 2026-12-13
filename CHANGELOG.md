@@ -1,5 +1,22 @@
 # Changelog
 
+## v2026.12.13.2
+
+- Whole scenes (#15): `claygen scene <scene.js>` puts models made with `make` together in a set
+  built in code, and writes a folder that works on its own: an interactive page (drag to look
+  around, starting on a framed shot, limited so you can't see behind the set), a still, a looping
+  WebP, a sheet of loop frames to check, and `claygen-scene.json`. Models are sized, stood on,
+  put inside or against what they name; heroes are framed and the lens follows them; a clay room
+  (boards, wall, panelling, rug, window) comes from a few words; glowing pieces get lights that
+  flicker slowly; the clay surface is the same size on every model; only the puppets boil.
+- The motion check (#10): the scene's frames 5 and 6 compared per screen region, with grain,
+  flicker, set boil and all boil each switched off in turn, and the set measured with the puppets
+  held still. A warning when the set moves.
+- `--embed` writes the models as text, for hosts that won't serve `.glb` files (Claude artifacts).
+- The kit's `scene.js` (`buildScene`, `startScenePage`) and `scene-plan.js` do the work, so a game can
+  use a scene too. `references/scenes.md` covers planning, the scene file, checking and sharing;
+  scenes are only ever shared when you ask.
+
 ## v2026.12.13
 
 - The clay surface can be the same real size across a scene: `applyClay(model, { unit })`, after a

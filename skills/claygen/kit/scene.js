@@ -1,0 +1,396 @@
+// scene.js: a whole clay scene from a scene file, for a page or a game. Part of claygen's kit.
+//
+//   const world = await buildScene({ mod, load })  the models placed, sized and clayed, the room, the lights
+//   world.frameShot(camera, aspect)               the framed shot (heroes framed, the set cropping at the edges)
+//   world.seek(t)                                  the scene at a time: poses, boil, tick, lights, all on twos
+//   world.warnings(aspect)                         floating models, models out of the shot, too many triangles
+//   startScenePage({ mod, files })                 the interactive page that `claygen scene` writes
+//
+// The scene file is described in claygen's references/scenes.md.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { applyClay, clay, clayUnit, claySet, setupRenderer, seekClip, boil, frame as fit, flicker } from './clay.js';
+import { clayLens } from './lens.js';
+import { checkScene, placementOrder, loopFrames, seeded, orbitLimits, regionStats } from './scene-plan.js';
+
+const FPS = 12;
+
+// What a loaded GLB says about itself: claygen's own record, or its bounding box for any other GLB.
+export function modelInfo(gltf) {
+  const cg = gltf.scene.userData?.claygen;
+  const box = new THREE.Box3().setFromObject(gltf.scene);
+  return {
+    height: cg?.height || box.max.y - box.min.y || 1,
+    clips: gltf.animations.map((c) => ({ name: c.name, frames: c.userData?.frames ?? Math.round(c.duration * FPS), loop: !!c.userData?.loop })),
+    floats: !!cg?.floats, claygen: !!cg,
+  };
+}
+
+const below = (o, root) => { for (let p = o; p; p = p.parent) if (p === root) return true; return false; };
+const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+const clayMats = (root) => { const out = new Set(); root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.userData?.clay) out.add(m); }); return out; };
+
+// A room shell in clay, built in code: floorboards, a back wall with panelling and a dado rail, a rug and
+// a window. Sizes in meters; the back wall's face is at z = back. Nothing in it boils.
+function buildRoom(R, { back, sceneClay, random }) {
+  const g = new THREE.Group(); g.name = 'room';
+  const W = R.width ?? 6, H = R.height ?? 2.6, front = back + (R.depth ?? 4);
+  const box = (w, h, d, colour, x, y, z, o = {}) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), sceneClay(colour, o));
+    m.position.set(x, y, z); m.receiveShadow = true; m.castShadow = !!o.cast; g.add(m); return m;
+  };
+  if (R.floor !== false) {
+    const base = new THREE.Color(typeof R.floor === 'number' ? R.floor : 0x8a5a3a), hsl = {};
+    base.getHSL(hsl);
+    const n = Math.ceil((front - back) / 0.15);
+    for (let i = 0; i < n; i++) {
+      const c = new THREE.Color().setHSL(hsl.h + (random() - 0.5) * 0.02, hsl.s * (0.9 + random() * 0.2), hsl.l * (0.88 + random() * 0.22));
+      box(W, 0.03, 0.146, c, (random() - 0.5) * 0.3, -0.015 - random() * 0.002, back + (i + 0.5) * 0.15, { detail: 0.8, prints: 0.2 });
+    }
+    box(W + 0.4, 0.01, front - back, 0x2a1c14, 0, -0.035, (back + front) / 2);   // the dark between the boards
+  }
+  const wall = R.wall ?? 0x5f7a64;
+  box(W, H, 0.06, wall, 0, H / 2, back - 0.03, { detail: 0.6, prints: 0.15 });
+  let face = back;
+  if (R.panelling != null) {
+    const ph = R.panellingHeight ?? 0.9, pc = R.panelling;
+    box(W, ph, 0.025, pc, 0, ph / 2, back + 0.0125, { detail: 0.6 });
+    box(W, 0.045, 0.045, new THREE.Color(pc).multiplyScalar(0.92), 0, ph, back + 0.022, { detail: 0.6, cast: true });
+    for (let x = -W / 2 + 0.45; x < W / 2; x += 0.6) box(0.03, ph * 0.8, 0.012, new THREE.Color(pc).multiplyScalar(0.9), x, ph * 0.45, back + 0.03, { detail: 0.5 });
+    face = back + 0.025;
+  }
+  if (R.rug != null) {
+    const r = typeof R.rug === 'object' ? R.rug : { colour: R.rug };
+    const [rw, rd] = r.size ?? [1.8, 1.2], [rx, rz] = r.at ?? [0, back + 1.1];
+    const mat = sceneClay(r.colour ?? 0xa8383a, { detail: 1.2, prints: 0.3 });
+    Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    const rug = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.012, 64), mat);
+    rug.scale.set(rw, 1, rd); rug.position.set(rx, 0.006, rz); rug.receiveShadow = true; g.add(rug);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.012, 8, 64).rotateX(Math.PI / 2), sceneClay(r.trim ?? new THREE.Color(r.colour ?? 0xa8383a).lerp(new THREE.Color(0xf0e0c0), 0.5), { detail: 0.8 }));
+    rim.scale.set(rw, 1, rd); rim.position.set(rx, 0.01, rz); rim.receiveShadow = true; g.add(rim);
+  }
+  if (R.window) {
+    const w = typeof R.window === 'object' ? R.window : {};
+    const [ww, wh] = w.size ?? [0.9, 0.8], [wx, wy] = w.at ?? [0, H * 0.58], fc = w.frame ?? 0xe8dcc6, t = 0.06;
+    const night = (w.view ?? 'night') === 'night';
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(ww, wh), sceneClay(night ? 0x1e2f55 : 0xbcd6ea, { detail: 0.4, prints: 0 }));
+    pane.material.emissive.set(night ? 0x2a4478 : 0xd8ecfa); pane.material.emissiveIntensity = night ? 0.5 : 0.8;
+    pane.position.set(wx, wy, back + 0.004); g.add(pane);
+    box(ww + t * 2, t, t, fc, wx, wy + wh / 2 + t / 2, back + t / 2, { cast: true });
+    box(ww + t * 2 + 0.08, t * 0.8, t * 2, fc, wx, wy - wh / 2 - t * 0.4, back + t, { cast: true });   // the sill
+    for (const s of [-1, 1]) box(t, wh, t, fc, wx + s * (ww / 2 + t / 2), wy, back + t / 2, { cast: true });
+    box(t * 0.5, wh, t * 0.5, fc, wx, wy, back + t / 4);
+    box(ww, t * 0.5, t * 0.5, fc, wx, wy, back + t / 4);
+  }
+  return { group: g, face, width: W, height: H, front, back };
+}
+
+// mod: the scene file's module ({ meta, scene, build, tick }). load(model) gives a loaded GLTF for a model
+// name. Returns the world: { scene, set, camera, seek, frameShot, warnings, ... }.
+export async function buildScene({ mod, load, onProgress = null, phone = false, seconds = null }) {
+  const meta = mod.meta || {}, S = mod.scene || {};
+  const names = [...new Set((S.models || []).map((m) => m.model))];
+  const gltfs = {}, have = {};
+  let n = 0;
+  for (const name of names) {
+    gltfs[name] = await load(name);
+    have[name] = modelInfo(gltfs[name]);
+    if (onProgress) onProgress(++n, names.length);
+  }
+  const { errors, specs } = checkScene(mod, have);
+  if (errors.length) throw new Error(errors.join(' '));
+
+  const scene = new THREE.Scene();
+  const world = new THREE.Group(); world.name = 'models'; scene.add(world);
+  const R = S.room || null;
+  const back = R ? (R.back ?? -1) : (S.set?.back != null ? -S.set.back : -1);
+  const roomFace = R ? back + (R.panelling != null ? 0.025 : 0) : back;
+  const placed = new Map(), used = new Set();
+  const boxOf = (o) => { o.updateWorldMatrix(true, true); return new THREE.Box3().setFromObject(o); };
+
+  // Place each model: sized to its height, turned, then put on, in or against what it names.
+  for (const s of placementOrder(specs)) {
+    const gltf = gltfs[s.model], info = have[s.model];
+    const inst = used.has(s.model) ? gltf.scene.clone(true) : gltf.scene; used.add(s.model);
+    const w = new THREE.Group(); w.name = s.id; w.add(inst);
+    const k = ((s.height ?? info.height) / info.height) * s.scale;
+    w.rotation.y = s.turn ?? 0;
+    const at = s.at ?? [0, 0, 0], xyz = at.length === 3;
+    if (s.in != null) {
+      // Inside another model, in that model's own units (its root node carries its sculpting scale).
+      const host = placed.get(s.in).inst, node = host.children[0] || host;
+      node.add(w); node.updateWorldMatrix(true, false);
+      const hs = new THREE.Vector3(); node.getWorldScale(hs);
+      w.scale.setScalar(k / hs.x);
+      w.position.set(at[0], xyz ? at[1] : 0, xyz ? at[2] : at[1]);
+    } else {
+      world.add(w); w.scale.setScalar(k);
+      let x = xyz ? at[0] : at[0], z = xyz ? at[2] : at[1], y = xyz ? at[1] : 0;
+      if (s.on != null) {
+        // Stand on the model below: its surface straight under this one's spot (or its top).
+        const base = placed.get(s.on).wrapper, bb = boxOf(base), c = bb.getCenter(new THREE.Vector3());
+        x += c.x; z += c.z;
+        const hit = new THREE.Raycaster(new THREE.Vector3(x, bb.max.y + 1, z), new THREE.Vector3(0, -1, 0)).intersectObject(base, true)[0];
+        y = (hit ? hit.point.y : bb.max.y) + (xyz ? at[1] : 0);
+      }
+      w.position.set(x, 0, z);
+      const own = boxOf(w);
+      if (!xyz || s.on != null) w.position.y = y - own.min.y;
+      else w.position.y = y;
+      if (s.against === 'back') { const b2 = boxOf(w); w.position.z += roomFace + 0.004 - b2.min.z; }
+    }
+    placed.set(s.id, { spec: s, wrapper: w, inst, gltf, info });
+  }
+  world.updateMatrixWorld(true);
+
+  // The clay: puppets boil, the set doesn't, and every surface is sized for the scene (its clay unit).
+  const nodeScale = (p) => { const v = new THREE.Vector3(); (p.inst.children[0] || p.inst).getWorldScale(v); return v.x; };
+  const all = [...placed.values()];
+  const puppets = all.filter((p) => p.spec.clip != null && !p.spec.still);
+  const unit = S.unit ?? Math.max(...(puppets.length ? puppets : all).map(nodeScale));
+  for (const s of placementOrder(specs)) {
+    const p = placed.get(s.id);
+    applyClay(p.inst, { unit, still: !(s.clip != null && !s.still), ...(phone ? { prints: 0 } : {}) });
+  }
+
+  // The framed shot: the heroes (or everything) with room around them, slightly from above.
+  const cam = S.camera || {};
+  const heroes = all.filter((p) => p.spec.hero && p.spec.in == null);
+  const framed = (cam.frame === 'all' || !heroes.length) ? all.filter((p) => p.spec.in == null) : heroes;
+  const hb = new THREE.Box3(); for (const p of framed) hb.union(boxOf(p.wrapper));
+  const hs = hb.getSize(new THREE.Vector3()), hc = hb.getCenter(new THREE.Vector3());
+  const margin = cam.margin ?? 2;
+  const shotSpec = {
+    target: cam.target ?? [hc.x, hc.y, hc.z],
+    dir: cam.dir ?? [0, 0.24, 1],
+    width: cam.width ?? Math.max(hs.x, hs.z * 0.7) * margin,
+    height: cam.height ?? hs.y * 1.7,
+    fov: cam.fov ?? 30,
+    tallDir: cam.tallDir ?? null, tallFov: cam.tallFov ?? 44,
+  };
+  if (!shotSpec.tallDir) { const d = shotSpec.dir; shotSpec.tallDir = [d[0], d[1] + 0.08, d[2]]; }
+  const focusPoint = new THREE.Vector3(...(S.focus ?? [hc.x, hc.y, hc.z]));
+
+  // The set: lights scaled to the framed shot, the shadow aimed at it; the sweep hidden in a room.
+  const setOpts = S.set || {};
+  const size = setOpts.size ?? Math.max(1, shotSpec.width * 1.6);
+  const L = typeof S.light === 'string' ? { preset: S.light } : (S.light || {});
+  const set = claySet(scene, { size, light: L.preset ?? 'studio', backdrop: setOpts.backdrop ?? 0xead2bd, back: -back, shadowSize: setOpts.shadowSize ?? shotSpec.width * 0.8 });
+  for (const [k, light] of [['key', set.key], ['fill', set.fill], ['rim', set.rim]]) if (L[k] != null) light.intensity = L[k];
+  if (L.exposure != null) set.exposure = L.exposure;
+  const tg = new THREE.Vector3(...shotSpec.target);
+  set.key.position.add(tg); set.rim.position.add(tg); set.key.target.position.copy(tg);
+  const random = seeded(meta.name || 'scene');
+  const sceneClay = (colour, o = {}) => clayUnit(clay(colour, { boil: 0, ...o }), 1 / unit, unit);
+  let room = null;
+  if (R) {
+    set.backdrop.visible = false; room = buildRoom(R, { back, sceneClay, random }); scene.add(room.group);
+    // Models standing on the floor stand on what the room put there (a rug, the boards), and what
+    // stands on them moves up with them.
+    room.group.updateMatrixWorld(true);
+    const lift = new Map();
+    for (const s of placementOrder(specs)) {
+      if (s.in != null) continue;
+      const p = placed.get(s.id);
+      let dy = s.on != null ? lift.get(s.on) || 0 : 0;
+      if (s.on == null && !(s.at && s.at.length === 3)) {
+        const b = boxOf(p.wrapper), hit = new THREE.Raycaster(new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + 1, (b.min.z + b.max.z) / 2), new THREE.Vector3(0, -1, 0)).intersectObject(room.group, true).find((i) => i.point.y < b.min.y + 0.05);
+        if (hit && hit.point.y > b.min.y) dy = hit.point.y - b.min.y;
+      }
+      if (dy) { p.wrapper.position.y += dy; lift.set(s.id, dy); }
+    }
+    world.updateMatrixWorld(true);
+  }
+
+  // Practical lights at glowing pieces (a fire, a lamp, a tree's lights), without shadows, flickering slowly.
+  const glows = [];
+  for (const p of all) {
+    const gl = p.spec.glowLight; if (!gl) continue;
+    const g = new THREE.Box3();
+    p.inst.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m.emissive && m.emissive.getHex() !== 0)) g.union(new THREE.Box3().setFromObject(o)); });
+    const at = g.isEmpty() ? boxOf(p.wrapper).getCenter(new THREE.Vector3()) : g.getCenter(new THREE.Vector3());
+    const light = new THREE.PointLight(gl.colour ?? 0xffa050, gl.intensity ?? 1.2, gl.distance ?? 3, 2);
+    light.position.copy(at).add(new THREE.Vector3(0, 0, 0.05)); scene.add(light);
+    glows.push({ light, base: light.intensity, flicker: gl.flicker !== false, seed: glows.length + 1 });
+  }
+
+  // Code-built scenery: the scene file's build().
+  const models = Object.fromEntries(all.map((p) => [p.spec.id, p.wrapper]));
+  const add = (...objs) => { for (const o of objs) { o.traverse((m) => { if (m.isMesh && !m.material?.transparent) m.castShadow = m.receiveShadow = true; }); world.add(o); } };
+  const built = mod.build ? (await mod.build({ THREE, clay: sceneClay, add, models, set, room, random, unit, scene })) || {} : {};
+
+  // Clips: one mixer per animated model, seeked on twos.
+  const actors = [];
+  for (const p of all) {
+    if (p.spec.clip == null) continue;
+    const clip = p.gltf.animations.find((c) => c.name === p.spec.clip);
+    const mixer = new THREE.AnimationMixer(p.inst), action = mixer.clipAction(clip);
+    if (!clip.userData?.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+    action.play();
+    actors.push({ p, mixer, action, offset: p.spec.offset ?? 0, mats: p.spec.still ? null : clayMats(p.inst) });
+  }
+  const puppetMats = new Set(actors.flatMap((a) => (a.mats ? [...a.mats] : [])));
+  const setMats = [...clayMats(scene)].filter((m) => !puppetMats.has(m));
+  const frames = loopFrames(specs, have, { fps: FPS, seconds: seconds ?? S.seconds ?? null });
+  let flickerOn = true;
+  const flick = (frame, o) => (flickerOn ? flicker(frame, o) : 1);
+
+  const camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.05, 100);
+  const out = {
+    scene, set, camera, room, models, built, unit, specs, frames, fps: FPS, seconds: frames / FPS, focusPoint,
+    have, placed, actors,
+    setFlicker(on) { flickerOn = on; },
+    // Frame the shot for a screen shape. Returns where the camera is, for the orbit's limits.
+    frameShot(c = camera, aspect = 16 / 9) {
+      const dist = fit(c, aspect, shotSpec);
+      c.near = Math.max(0.01, dist / 60); c.far = dist * 20; c.updateProjectionMatrix(); c.updateMatrixWorld(true);
+      const off = c.position.clone().sub(tg), sph = new THREE.Spherical().setFromVector3(off);
+      return { target: tg.clone(), distance: dist, azimuth: sph.theta, polar: sph.phi };
+    },
+    // The scene at time t (seconds, looping): poses, the boil, tick(), the lights. Options for the
+    // motion check: hold the puppets' poses at poseT, their boil at puppetBoil, the set's at setBoil.
+    seek(t, { poseT = null, puppetBoil = null, setBoil = null } = {}) {
+      const f = ((Math.round(t * FPS) % frames) + frames) % frames, tt = f / FPS;
+      for (const a of actors) seekClip(a.mixer, a.action, Math.max(0, (poseT ?? tt) + a.offset));
+      boil(f);
+      if (puppetBoil != null) for (const m of puppetMats) m.userData.clay.uClaySeed.value = puppetBoil % 997;
+      if (setBoil != null) for (const m of setMats) m.userData.clay.uClaySeed.value = setBoil % 997;
+      for (const g of glows) g.light.intensity = g.base * (g.flicker ? flick(f, { seed: g.seed }) : 1);
+      if (mod.tick) mod.tick({ t: tt, frame: f, loop: frames / FPS, frames, models, set, room, random: seeded(`${meta.name}:${f}`), flicker: flick, unit, THREE, ...built });
+      return f;
+    },
+    // What to look at again: models floating or sunk, out of the shot, too many triangles, puppets with
+    // moves but no clip. Measured at the scene's first frame.
+    warnings(aspect = 16 / 9) {
+      out.seek(0); scene.updateMatrixWorld(true);
+      const warn = [], notes = [];
+      const c = camera.clone(); out.frameShot(c, aspect);
+      for (const p of all) {
+        const s = p.spec, b = boxOf(p.wrapper), h = b.max.y - b.min.y;
+        if (s.in == null && !s.floats && !p.info.floats) {
+          const ray = new THREE.Raycaster(new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + 0.001, (b.min.z + b.max.z) / 2), new THREE.Vector3(0, -1, 0));
+          const hit = ray.intersectObject(scene, true).find((i) => i.object.isMesh && !below(i.object, p.wrapper) && shown(i.object));
+          const under = hit ? hit.point.y : 0, gap = b.min.y - under, tol = 0.003 + 0.02 * h;
+          if (gap > tol) warn.push(`${s.id} floats ${gap.toFixed(3)} above what's under it (if it's meant to, say floats: true)`);
+          else if (gap < -tol * 2) warn.push(`${s.id} sinks ${(-gap).toFixed(3)} into what's under it`);
+        }
+        if (s.in == null) {
+          const pts = [];
+          for (let i = 0; i < 8; i++) pts.push(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(c));
+          const inside = (v) => Math.abs(v.x) <= 1.02 && Math.abs(v.y) <= 1.02 && v.z < 1;
+          if (pts.every((v) => !inside(v))) warn.push(`${s.id} is outside the framed shot`);
+          else if (s.hero && !pts.every(inside)) warn.push(`${s.id} (a hero) is cut off at the edge of the framed shot`);
+        }
+        if (s.clip == null && !s.still && p.info.clips.length) warn.push(`${s.id} has moves (${p.info.clips.map((x) => x.name).join(', ')}) but no clip: choose one, or say still: true`);
+        if (!p.info.claygen) notes.push(`${s.id} (${s.model}) isn't a claygen model: it has the clay surface, not sculpted clay`);
+      }
+      let triangles = 0;
+      scene.traverse((o) => { if (o.isMesh && shown(o)) triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+      if (triangles > 300000) warn.push(`${triangles} triangles in all: over 300,000 is heavy for phones; lower some models' detail`);
+      return { warnings: [...new Set(warn)], notes: [...new Set(notes)], triangles };
+    },
+  };
+  return out;
+}
+
+// The interactive page: drag to look around, starting on the framed shot, within limits so the camera
+// can't swing behind the set. files: { [model]: url } (.glb, or .glb.json holding { glb: base64 } for
+// hosts that won't serve .glb). ?shoot&w=&h= is the render mode claygen uses: a fixed size, no controls,
+// and window.__scene to draw a time on request.
+export async function startScenePage({ mod, files, seconds = null, canvas = document.getElementById('scene') }) {
+  const q = new URLSearchParams(location.search), shoot = q.has('shoot');
+  const $ = (id) => document.getElementById(id);
+  const meta = mod.meta || {};
+  if ($('title') && meta.title) $('title').textContent = meta.title;
+  try {
+    const phone = !shoot && matchMedia('(pointer: coarse)').matches;
+    const loader = new GLTFLoader();
+    const load = async (name) => {
+      const url = files[name] ?? name;
+      if (!/\.json$/i.test(url)) return loader.loadAsync(url);
+      const j = await (await fetch(url)).json(), bin = Uint8Array.from(atob(j.glb), (c) => c.charCodeAt(0));
+      return loader.parseAsync(bin.buffer, '');
+    };
+    const world = await buildScene({ mod, load, phone, seconds, onProgress: (i, n) => { if ($('load')) $('load').textContent = `Loading ${i} of ${n}`; } });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: !shoot, preserveDrawingBuffer: shoot });
+    let W = shoot ? Number(q.get('w') || 960) : innerWidth, H = shoot ? Number(q.get('h') || 540) : innerHeight;
+    renderer.setPixelRatio(shoot ? 1 : Math.min(devicePixelRatio, phone ? 1.5 : 2));
+    renderer.setSize(W, H, !shoot);
+    setupRenderer(renderer, world.set);
+    renderer.shadowMap.autoUpdate = false;
+    const camera = world.camera;
+    const lensOpts = { focus: 0.5, band: 0.22, blur: 1.4, vignette: 0.3, grain: 0.015, ...(mod.scene.lens || {}) };
+    if (phone) lensOpts.blur = 0;
+    const lens = clayLens(renderer, world.scene, camera, lensOpts);
+    let shot = world.frameShot(camera, W / H);
+    const p = new THREE.Vector3();
+    const draw = (frame, newPose = true) => {
+      p.copy(world.focusPoint).project(camera);
+      lens.set({ focus: Math.min(0.9, Math.max(0.1, (p.y + 1) / 2)) });
+      if (newPose) renderer.shadowMap.needsUpdate = true;
+      lens.render(frame);
+    };
+    const resize = (w, h) => { W = w; H = h; renderer.setSize(W, H, !shoot); lens.setSize(); shot = world.frameShot(camera, W / H); };
+    const report = world.warnings(W / H);
+    if ($('load')) $('load').remove();
+
+    if (shoot) {
+      const read = () => { const gl = renderer.getContext(), px = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); return px; };
+      window.__scene = {
+        // Draw the scene at time t (at w x h if given) and return it as a PNG data URL.
+        shot(t = 0, w = null, h = null) { if (w && (w !== W || h !== H)) resize(w, h); draw(world.seek(t)); return canvas.toDataURL('image/png'); },
+        // The motion check (claygen#10): frame n and n + 1, with one cause switched off at a time.
+        // Frames 5 and 6 by default: a step for lights changing on twos and on threes.
+        motion(frame = 5) {
+          const t0 = frame / world.fps, t1 = (frame + 1) / world.fps, f0 = frame;
+          const run = (o) => {
+            world.setFlicker(o.flicker !== false); lens.set({ grain: o.grain === false ? 0 : lensOpts.grain });
+            draw(world.seek(t0)); const a = read();
+            draw(world.seek(t1, { poseT: o.hold ? t0 : null, puppetBoil: o.hold || o.boil === false ? f0 : null, setBoil: o.setBoil === false || o.boil === false ? f0 : null }));
+            return regionStats(a, read(), W, H, { topDown: false });
+          };
+          const res = {
+            shipped: run({}), noGrain: run({ grain: false }), noFlicker: run({ flicker: false }),
+            noSetBoil: run({ setBoil: false }), noBoil: run({ boil: false }),
+            set: run({ grain: false, hold: true }),   // the puppets held still: what's left is the set's own motion
+          };
+          world.setFlicker(true); lens.set({ grain: lensOpts.grain });
+          return res;
+        },
+      };
+      window.claygenScene = { ok: true, name: meta.name, frames: world.frames, fps: world.fps, unit: +world.unit.toFixed(4), ...report };
+      return;
+    }
+
+    // Orbit within limits, starting on the framed shot.
+    const controls = new OrbitControls(camera, canvas);
+    const limit = () => {
+      controls.target.copy(shot.target);
+      Object.assign(controls, orbitLimits(shot, mod.scene.orbit || {}));
+      controls.update();
+    };
+    Object.assign(controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.6, zoomSpeed: 0.6 });
+    limit();
+    controls.addEventListener('start', () => { if ($('hint')) $('hint').classList.add('gone'); });
+    addEventListener('resize', () => { resize(innerWidth, innerHeight); limit(); });
+    window.claygenScene = { ok: true, name: meta.name, frames: world.frames, fps: world.fps, ...report };
+    let real = 0, last = -1, prev = performance.now();
+    // For tests and checks: draw now and return the picture (a screenshot can time out on a busy page).
+    window.__scene = { world, camera, controls, snap: () => { draw(Math.max(0, last), true); return canvas.toDataURL('image/jpeg', 0.9); } };
+    const loop = (now) => {
+      real += Math.min(0.1, (now - prev) / 1000); prev = now;
+      const f = Math.floor(real * world.fps) % world.frames;
+      const fresh = f !== last;
+      if (fresh) { world.seek(f / world.fps); last = f; }
+      controls.update();
+      draw(f, fresh);
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  } catch (e) {
+    window.claygenScene = { error: String(e && e.stack || e) };
+    if ($('load')) $('load').textContent = `This scene couldn't load: ${String(e && e.message || e)}`;
+  }
+}

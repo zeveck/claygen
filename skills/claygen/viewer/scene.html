@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<script type="importmap">{ "imports": { "three": "./vendor/claygen/three/three.module.js", "three/addons/": "./vendor/claygen/three/addons/" } }</script>
+<style>
+html,body{margin:0;height:100%;background:#1b1512;color:#f6ead8;font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#ui{position:fixed;left:0;right:0;bottom:0;padding:14px 18px calc(14px + env(safe-area-inset-bottom));display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;pointer-events:none;background:linear-gradient(transparent,rgba(20,14,10,.55))}
+h1{margin:0;font-size:18px;font-weight:600;letter-spacing:.01em}
+#hint,#load{margin:0;opacity:.8}
+#hint{transition:opacity .6s}
+#hint.gone{opacity:0}
+@media (prefers-reduced-motion: reduce){#hint{transition:none}}
+</style>
+</head><body>
+<canvas id="scene" aria-label="{{TITLE}}: a clay scene. Drag to look around."></canvas>
+<div id="ui"><h1 id="title">{{TITLE}}</h1><p id="load">Loading</p><p id="hint">Drag to look around</p></div>
+<script type="application/json" id="config">{{CONFIG}}</script>
+<script type="module">
+import { startScenePage } from './vendor/claygen/kit/scene.js';
+import * as mod from './scene.js';
+startScenePage({ mod, ...JSON.parse(document.getElementById('config').textContent) });
+</script>
+</body></html>

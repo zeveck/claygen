@@ -6,6 +6,8 @@ skill. Describe what you want, and Claude sculpts it in code: soft shapes presse
 uneven pressure, thumb dents and finger marks, a puppet's poses and moves on twos. You get one GLB
 per model, with every animation inside, sized in meters and ready for three.js, Godot and most other
 engines, plus a preview sheet to check it by and a small kit that gives a game the full clay look.
+Ask for a whole scene and it places the models together in a room made of clay, as a page you can
+look around, with a still and a looping animation.
 
 There's no account, API key or paid service, and no npm packages to install: you need Node 20.12+.
 Use it as a `/claygen` slash command inside an agent, or as a standalone Node CLI from your terminal.
@@ -118,7 +120,12 @@ Ask in plain words:
 /claygen a claymation knight, 1.8 m, with idle, walk, attack and hit
 /claygen a clay toadstool lamp with glowing gills, 25 cm
 /claygen give the knight a wave
+/claygen a scene of a gecko and a frog in a cozy Christmas den
 ```
+
+For a scene, Claude says first what it will sculpt, what it will build in code and how long it will
+take, and keeps it small unless you ask for more. It never shares or publishes a scene unless you
+ask it to.
 
 ### From the shell
 
@@ -130,6 +137,7 @@ node skills/claygen/claygen.cjs make clay/snail.model.js --height 0.12
 node skills/claygen/claygen.cjs preview snail
 node skills/claygen/claygen.cjs render snail --loop --clip look
 node skills/claygen/claygen.cjs kit game/vendor/claygen
+node skills/claygen/claygen.cjs scene clay/den.scene.js
 ```
 
 That's the path in a clone of this repository. With the plugin, the CLI is in the plugin cache
@@ -138,6 +146,11 @@ That's the path in a clone of this repository. With the plugin, the CLI is in th
 Each model gets a folder like `assets/claygen/snail/` holding `snail.glb` (the file your game
 loads), `preview/sheet.png`, `claygen.json` (its size, parts, moves and anything that looked wrong)
 and a copy of its model file in `source/`. Every command prints one JSON line.
+
+A scene gets a folder like `scenes/den/` that works on its own: `index.html` (drag to look
+around; open it through any static server, such as `python3 -m http.server --bind 127.0.0.1`), the
+models, the kit and three.js, `renders/still.png`, `renders/loop.webp`, and `claygen-scene.json`
+(what's in it, anything that looked wrong, and how much moves between frames).
 
 ---
 
@@ -150,6 +163,7 @@ and a copy of its model file in `source/`. Every command prints one JSON line.
 | `render <name>` | A picture (`--still`) or a looping animation (`--loop --clip walk`) on the set |
 | `inspect <name>` | Size, parts, triangles and moves |
 | `kit <folder>` | Copy the clay kit and three.js into a game or page |
+| `scene <scene.js>` | Put models together in a scene: a page to look around, a still and a looping animation |
 | `--dir <folder>` | Where models go (normally `assets/claygen`) |
 | `--name <name>` | What to call the model |
 | `--height <meters>` | How tall it really is |
@@ -161,10 +175,13 @@ and a copy of its model file in `source/`. Every command prints one JSON line.
 | `--clip <name>` | The move to render |
 | `--still <frame>` | Render one frame |
 | `--loop` | Render the whole move as a looping animation |
-| `--size <size>` | `small`, `sd`, `hd`, `square`, or width x height |
+| `--size <size>` | `small`, `sd`, `wide`, `hd`, `square`, or width x height |
 | `--light <light>` | `studio`, `morning`, `golden`, `overcast` or `night` |
 | `--turn <angle>` | Turn the model for a render |
-| `--out <file>` | Where to save a render |
+| `--out <file>` | Where to save a render, or a scene's folder |
+| `--seconds <n>` | How long a scene's loop is |
+| `--embed` | Store a scene's models as text, for hosts that won't serve 3D files (like Claude artifacts) |
+| `--no-render` | Write a scene's folder without the pictures |
 | `--dry-run` | Say what would happen, without doing it |
 
 **In a game:** the 3D files work anywhere a GLB does: the sculpting is baked in, and the moves are

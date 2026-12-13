@@ -268,7 +268,8 @@ export function seekClip(mixer, action, t) {
 // multiplier near 1: light.intensity = base * flicker(clock.frame, { seed: 2 }).
 export function flicker(frame, { every = 2, amount = 0.1, seed = 0 } = {}) {
   const s = Math.floor(frame / every) + seed * 37.1;
-  const wave = 0.55 * Math.sin(s * 0.83 + seed) + 0.3 * Math.sin(s * 2.11 + seed * 1.7) + 0.15 * Math.sin(s * 5.3 + seed * 2.9);
+  // Slow waves: each step moves it only a few hundredths of its range, so it drifts, never jumps.
+  const wave = 0.5 * Math.sin(s * 0.15 + seed) + 0.3 * Math.sin(s * 0.37 + seed * 1.7) + 0.2 * Math.sin(s * 0.71 + seed * 2.9);
   return 1 + amount * wave;
 }
 
