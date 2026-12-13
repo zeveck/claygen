@@ -558,7 +558,7 @@ test('bending limbs: a skinned chain along the part, weights from distance, chil
     import * as THREE from 'three';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-    import { applyClay } from './kit/clay.js';
+    import { applyClay, boundsNow } from './kit/clay.js';
     const b = fs.readFileSync('beast.glb');
     new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', (g) => {
       let tail = null; g.scene.traverse((o) => { if (o.isSkinnedMesh) tail = o; });
@@ -571,6 +571,7 @@ test('bending limbs: a skinned chain along the part, weights from distance, chil
       const restTip = at(tip), restRoot = at(root), restSock = socket();
       const mixer = new THREE.AnimationMixer(g.scene), play = (n) => { mixer.stopAllAction(); const a = mixer.clipAction(g.animations.find((c) => c.name === n)); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play(); mixer.setTime(10); };
       play('curl'); const curlTip = at(tip), curlRoot = at(root), curlSock = socket();
+      const curlTop = boundsNow(g.scene).max.y, restTop = (mixer.stopAllAction(), mixer.setTime(0), boundsNow(g.scene).max.y); play('curl');
       play('elbow'); const elbowTip = at(tip);
       // No crease: points in the same ring round the tail (it runs along -z from its pivot) have the same
       // blended bone number (sum of weight x bone); the old weights jumped by 0.05 at the segments' middles.
@@ -580,7 +581,7 @@ test('bending limbs: a skinned chain along the part, weights from distance, chil
       for (let k = 1; k < order.length; k++) if (Math.abs(pos.getZ(order[k]) - pos.getZ(order[k - 1])) < 0.002) worst = Math.max(worst, Math.abs(e(order[k]) - e(order[k - 1])));
       const copy = SkeletonUtils.clone(g.scene); applyClay(copy); let clayed = false; copy.traverse((o) => { if (o.isSkinnedMesh && o.material.userData.clay && o.customDepthMaterial) clayed = true; });
       console.log(JSON.stringify({ skinned: !!tail, bones: tail.skeleton.bones.length, sumOk, maxBones: Math.max(...Array.from({ length: idx.count }, (_, i) => (w.getZ(i) > 0) + (w.getW(i) > 0))),
-        tipMoved: curlTip.distanceTo(restTip), rootMoved: curlRoot.distanceTo(restRoot), sockMoved: curlSock.distanceTo(restSock), elbowTip: elbowTip.distanceTo(restTip), worst, clayed }));
+        tipMoved: curlTip.distanceTo(restTip), rootMoved: curlRoot.distanceTo(restRoot), sockMoved: curlSock.distanceTo(restSock), elbowTip: elbowTip.distanceTo(restTip), worst, clayed, curlTop, restTop }));
     }, (e) => console.log(JSON.stringify({ error: String(e) })));`);
   const r = spawnSync(process.execPath, ['bend.mjs'], { cwd: dir, encoding: 'utf8' });
   fs.rmSync(dir, { recursive: true, force: true });
@@ -594,6 +595,7 @@ test('bending limbs: a skinned chain along the part, weights from distance, chil
   assert.ok(o.sockMoved > 0.1, `a child on the bend follows it (${o.sockMoved})`);
   assert.ok(o.elbowTip > 0.05, `a per-bone bend (an elbow) moves the tip (${o.elbowTip})`);
   assert.ok(o.clayed, 'a copy (SkeletonUtils.clone) takes clay, with a boiling shadow');
+  assert.ok(o.curlTop > o.restTop + 0.01, `a bent pose is measured as posed, not as at rest (${o.restTop} -> ${o.curlTop})`);
   assert.ok(o.worst < 0.03, `no crease: points in one ring round the limb blend alike (worst step ${o.worst.toFixed(3)} of a bone)`);
   const forgot = { ...beast, build: (k) => { const r = beast.build(k); k.root.all().forEach((p) => { delete p.bendBones; }); return r; } };
   assert.match((await bake(forgot)).info.warnings.join('\n'), /pose curl bends tail, which can't bend: make it with \.bend\(\{ bones \}\)/);
@@ -630,6 +632,7 @@ test('scenes: glass and water, volumes, attach points and beside (#16)', async (
       { id: 'ball', model: 'ball', beside: ['tank', 'left', 0.03] },
       { id: 'blob', model: 'blob', beside: ['tank', 'right'] },
       { id: 'hat', model: 'ball', on: 'blob.HeadTop', height: 0.05 },
+      { id: 'tank2', model: 'tank', at: [1.2, 0] },
     ] };
     export const seen = {};
     export function build({ volumes }) { seen.volumes = volumes; }`);
@@ -656,7 +659,7 @@ test('scenes: glass and water, volumes, attach points and beside (#16)', async (
     const focus = lens.composer.passes[1].uniforms.uFocus.value;
     console.log(JSON.stringify({ dbg: { fishC, lo, hi }, rep: w.warnings(), fishIn: fishC.x > lo.x && fishC.x < hi.x && fishC.y > lo.y && fishC.y < hi.y && fishC.z > lo.z && fishC.z < hi.z,
       pebbleFloor: box('pebble').min.y - lo.y, ballGap: tank.min.x - box('ball').max.x, ballFloor: box('ball').min.y - tank.min.y, blobGap: box('blob').min.x - tank.max.x,
-      hatParent: hat.parent === anchor, hatFeet: box('hat').min.y - anchor.getWorldPosition(new THREE.Vector3()).y, clear, presets: process.env.LIGHT_NAMES.split(',').every((n) => !!LIGHTS[n]), focus }));`);
+      tank2Kids: (() => { let n = 0; w.models.tank2.traverse((o) => { if (o.name === 'fish' || o.name === 'pebble') n++; }); return n; })(), hatParent: hat.parent === anchor, hatFeet: box('hat').min.y - anchor.getWorldPosition(new THREE.Vector3()).y, clear, presets: process.env.LIGHT_NAMES.split(',').every((n) => !!LIGHTS[n]), focus }));`);
   // Every light the help offers exists in the kit.
   const lightNames = cli(['--help']).stdout.match(/--light <preset>\s+(.*)/)[1].replace(' or ', ', ').split(', ').map((x) => x.trim());
   const r = spawnSync(process.execPath, ['run.mjs'], { cwd: dir, encoding: 'utf8', env: { ...process.env, LIGHT_NAMES: lightNames.join(',') } });
@@ -670,6 +673,7 @@ test('scenes: glass and water, volumes, attach points and beside (#16)', async (
   assert.ok(Math.abs(o.ballFloor) < 0.005, 'at the same level');
   assert.ok(Math.abs(o.blobGap - 0.02) < 0.005, `the default gap (${o.blobGap})`);
   assert.equal(o.hatParent, true, 'on an attach point: it hangs from it, so it moves with it');
+  assert.equal(o.tank2Kids, 0, 'a second copy of a model doesn\'t carry what was put in the first');
   assert.ok(Math.abs(o.hatFeet) < 0.005, `its feet on the point (${o.hatFeet})`);
   assert.deepEqual(o.clear.map((c) => c.kind).sort(), ['glass', 'water']);
   for (const c of o.clear) { assert.ok(c.transparent && !c.shadow && !c.depth && !c.clay, JSON.stringify(c)); assert.equal(c.order, c.kind === 'glass' ? 2 : 1); }

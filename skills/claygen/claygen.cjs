@@ -49,7 +49,7 @@ Options
   --light <preset>    studio, morning, golden, overcast, night, cozy-night, morning-kitchen or rainy-day
   --turn <radians>    render: turn the model (default -0.45, three-quarter)
   --out <file>        render: where to write (default <folder>/renders/...); scene: the folder
-                      (default scenes/<name>)
+                      (default scenes/<name>); sprites: the folder (default <folder>/sprites)
   --seconds <n>       scene: the loop's length (default: one every clip fits into evenly)
   --embed             scene: models as .glb.json text files, for hosts that won't serve .glb
   --no-render         scene: write the folder only (no browser)

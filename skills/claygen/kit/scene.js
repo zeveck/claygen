@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { applyClay, clay, clayUnit, clayShadow, claySet, setupRenderer, seekClip, boil, frame as fit, flicker } from './clay.js';
+import { applyClay, clay, clayUnit, clayShadow, claySet, setupRenderer, seekClip, boil, frame as fit, flicker, boundsNow } from './clay.js';
 import { clayLens } from './lens.js';
 import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats, refOf, hostOf } from './scene-plan.js';
 
@@ -122,6 +122,8 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
   const names = [...new Set((S.models || []).map((m) => m.model))];
   const gltfs = {}, have = {};
   let n = 0;
+  // An untouched copy of each model, for its later copies: the first copy gets things placed in or on it.
+  const pristine = {};
   for (const name of names) {
     gltfs[name] = await load(name);
     have[name] = modelInfo(gltfs[name]);
@@ -138,12 +140,13 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
   const placed = new Map(), used = new Set(), ids = new Set(specs.map((s) => s.id));
   // A model in another, or on one of its attach points, hangs from it and moves with it.
   const attached = (s) => s.in != null || refOf(s.on, ids)?.sub != null;
-  const boxOf = (o) => { o.updateWorldMatrix(true, true); return new THREE.Box3().setFromObject(o); };
+  const boxOf = (o) => boundsNow(o);
 
   // Place each model: sized to its height, turned, then put on, in or against what it names.
   for (const s of placementOrder(specs)) {
     const gltf = gltfs[s.model], info = have[s.model];
-    const inst = used.has(s.model) ? SkeletonUtils.clone(gltf.scene) : gltf.scene; used.add(s.model);   // keeps bending limbs' bones
+    if (!pristine[s.model] && specs.filter((x) => x.model === s.model).length > 1) pristine[s.model] = SkeletonUtils.clone(gltf.scene);   // before anything is put in or on it
+    const inst = used.has(s.model) ? SkeletonUtils.clone(pristine[s.model]) : gltf.scene; used.add(s.model);   // keeps bending limbs' bones
     const w = new THREE.Group(); w.name = s.id; w.add(inst);
     const k = ((s.height ?? info.height) / info.height) * s.scale;
     w.rotation.y = s.turn ?? 0;
@@ -263,9 +266,10 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
     for (const s of placementOrder(specs)) {
       if (attached(s)) continue;
       const p = placed.get(s.id);
-      const h = hostOf(s, ids);
-      let dy = h ? lift.get(h.id) || 0 : 0;
-      if (!h && !(s.at && s.at.length === 3)) {
+      const h = hostOf(s, ids), beside = Array.isArray(s.beside);
+      let dy = h && !beside ? lift.get(h.id) || 0 : 0;
+      // On the floor, or beside something: stand on what the room put under this one's own spot.
+      if ((!h || beside) && !(s.at && s.at.length === 3)) {
         const b = boxOf(p.wrapper), hit = new THREE.Raycaster(new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + 1, (b.min.z + b.max.z) / 2), new THREE.Vector3(0, -1, 0)).intersectObject(room.group, true).find((i) => i.point.y < b.min.y + 0.05);
         if (hit && hit.point.y > b.min.y) dy = hit.point.y - b.min.y;
       }

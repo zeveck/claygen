@@ -115,14 +115,14 @@ Look at the frames, not the code.
 | `--draft` | Same as `--detail 0.5` |
 | `--no-preview` | Skip the preview sheet (no browser) |
 | `--reference <file>` | A picture to show beside the views (default: the model's `meta.reference`) |
-| `--clips <a,b>` | Clips for `preview` |
+| `--clips <a,b>` | Clips for `preview` and `sprites` |
 | `--clip <name>` | The clip for `render` |
 | `--still <frame>` | `render`: one frame (default 0) |
 | `--loop` | `render`: every frame of `--clip`, as an animated WebP |
-| `--size <s>` | `render`: `small`, `sd`, `wide`, `hd`, `square` or `WxH` (default `small`; `scene`: `wide`) |
+| `--size <s>` | `render`: `small`, `sd`, `wide`, `hd`, `square` or `WxH` (default `small`; `scene`: `wide`); `sprites`: a frame's height in pixels (default 256) |
 | `--light <preset>` | `studio`, `morning`, `golden`, `overcast`, `night`, and for interiors `cozy-night`, `morning-kitchen` or `rainy-day` |
 | `--turn <radians>` | `render`: turn the model (default -0.45, three-quarter) |
-| `--out <file>` | `render`: where to write; `scene`: the folder (default `scenes/<name>`) |
+| `--out <file>` | `render`: where to write; `scene`: the folder (default `scenes/<name>`); `sprites`: the folder (default `<model>/sprites`) |
 | `--seconds <n>` | `scene`: the loop's length (default: one every clip fits evenly) |
 | `--embed` | `scene`: models as `.glb.json` text, for hosts that won't serve `.glb` (Claude artifacts) |
 | `--no-render` | `scene`: write the folder only, without a browser |

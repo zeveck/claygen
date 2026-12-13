@@ -5,6 +5,7 @@
 //   clear(colour, kind)  glass or water: clear, slightly shiny, faintly tinted (a tank, a pane, a puddle)
 //   boil(frame)          shift every clay surface a little: call on each new stop-motion frame
 //   clayShadow(mesh)     a mesh made in code casts a shadow that boils with it
+//   boundsNow(root)      a model's bounds as it's posed now (bending limbs included)
 //   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay; a model with no moves doesn't boil
 //   claySet(scene, opts) a sweep backdrop, a miniature-set light rig and soft contact shadows
 //   StopClock            time that moves on twos (12 poses a second)
@@ -143,6 +144,14 @@ transformed += normal * uClayBoil * clayNoise(position * 9.0 + vec3(uClaySeed * 
   m.userData.clayDepth = depth;
   allClay.add(new WeakRef(m));
   return m;
+}
+
+// The bounds of a model as it's posed now. three works out a bending (skinned) mesh's bounds once and keeps
+// them, so a bent arm or a curled tail would be measured as at rest: forget them first.
+export function boundsNow(root, box = new THREE.Box3()) {
+  root.traverse((o) => { if (o.isSkinnedMesh) { o.boundingBox = null; o.boundingSphere = null; } });
+  root.updateWorldMatrix(true, true);
+  return box.setFromObject(root);
 }
 
 // Give a mesh made in code with clay() a shadow that boils with it (nothing to do when it doesn't boil).

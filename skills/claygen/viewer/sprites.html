@@ -9,7 +9,7 @@
 // ?glb=/model.glb&clips=a,b&angle=side|three-quarter|top&dirs=1|4|8&size=256&shadow=1&light=studio
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { applyClay, claySet, setupRenderer, boil, seekClip } from '../kit/clay.js';
+import { applyClay, claySet, setupRenderer, boil, seekClip, boundsNow } from '../kit/clay.js';
 const q = new URLSearchParams(location.search);
 const res = {};
 const run = async () => {
@@ -66,7 +66,7 @@ try {
   const vb = new THREE.Box3(), tmp = new THREE.Box3(), v = new THREE.Vector3(), inv = camera.matrixWorldInverse;
   for (const [, turn] of DIRS) for (const clip of list) for (let f = 0; f < framesOf(clip); f++) {
     holder.rotation.y = turn; pose(clip, f); scene.updateMatrixWorld(true);
-    tmp.setFromObject(holder);
+    boundsNow(holder, tmp);
     for (let i = 0; i < 8; i++) { v.set(i & 1 ? tmp.max.x : tmp.min.x, i & 2 ? tmp.max.y : tmp.min.y, i & 4 ? tmp.max.z : tmp.min.z).applyMatrix4(inv); vb.expandByPoint(v); }
   }
   const pad = 0.06 + (shadow ? 0.12 : 0);

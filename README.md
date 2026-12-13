@@ -184,14 +184,14 @@ models, the kit and three.js, `renders/still.png`, `renders/loop.webp`, and `cla
 | `--draft` | Quick and light: the same as `--detail 0.5` |
 | `--no-preview` | Skip the preview sheet |
 | `--reference <picture>` | The picture to show beside the views |
-| `--clips <a,b>` | Which moves the preview sheet shows |
+| `--clips <a,b>` | Which moves the preview sheet shows, or sprites are made of |
 | `--clip <name>` | The move to render |
 | `--still <frame>` | Render one frame |
 | `--loop` | Render the whole move as a looping animation |
-| `--size <size>` | `small`, `sd`, `wide`, `hd`, `square`, or width x height |
+| `--size <size>` | A render's size: `small`, `sd`, `wide`, `hd`, `square`, or width x height; for sprites, a frame's height in pixels |
 | `--light <light>` | `studio`, `morning`, `golden`, `overcast`, `night`, and for rooms `cozy-night`, `morning-kitchen` or `rainy-day` |
 | `--turn <angle>` | Turn the model for a render |
-| `--out <file>` | Where to save a render, or a scene's folder |
+| `--out <file>` | Where to save a render, or a scene's or sprites' folder |
 | `--seconds <n>` | How long a scene's loop is |
 | `--embed` | Store a scene's models as text, for hosts that won't serve 3D files (like Claude artifacts) |
 | `--no-render` | Write a scene's folder without the pictures |

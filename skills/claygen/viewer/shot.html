@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createStage } from '../kit/stage.js';
-import { seekClip } from '../kit/clay.js';
+import { seekClip, boundsNow } from '../kit/clay.js';
 const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? Number(q.get(k)) : d), vec = (k, d) => (q.has(k) ? q.get(k).split(',').map(Number) : d);
 const res = {};
 // Work after the page has loaded, so opening it never waits on the rendering.
@@ -40,7 +40,7 @@ try {
   let top = 1;
   if (mixer) {
     const n = clip.userData?.frames ?? Math.round(clip.duration * fps) + 1, list = q.get('frames') === 'all' ? [...Array(n).keys()] : [num('frame', 0)];
-    for (const f of list) { seekClip(mixer, action, f / fps + 1e-4); top = Math.max(top, new THREE.Box3().setFromObject(g).max.y); }
+    for (const f of list) { seekClip(mixer, action, f / fps + 1e-4); top = Math.max(top, boundsNow(g).max.y); }
   }
   const k = Math.max(1, (top + 0.08) / 1.08), tg = vec('target', [0, 0.52, 0]);
   stage.frame({ target: [tg[0], tg[1] * k, tg[2]], dir: vec('dir', [0, 0.18, 1]), width: num('fw', 1.4) * k, height: num('fh', 1.25) * k });

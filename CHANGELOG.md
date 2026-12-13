@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.13.12
+
+Fixes from a bug check of the last three releases:
+
+- A bending limb is measured as it's posed, so a raised arm or a curled tail is no longer cut off at the
+  edge of a sprite, a preview sheet or a render. The kit has `boundsNow(model)` for the same.
+- A second copy of a model in a scene no longer carries what was put in or on the first (a second tank
+  came with the first one's pebble).
+- A model `beside` another stands on whatever the room has under its own spot (the rug, or the floor
+  next to it), instead of copying the other model's height.
+- The help, SKILL.md and the README agree on `--clips`, `--size` and `--out` for sprites.
+
 ## v2026.12.13.11
 
 - Clay sprites are lit from nearly overhead, so the contact shadow sits right under the feet and stays
