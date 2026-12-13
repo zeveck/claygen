@@ -83,7 +83,9 @@ back wall pump twelve times a second.
 
 - Change lights and glows slowly and slightly: every 2nd or 3rd frame, about ±10%. The kit's
   `flicker(frame, { every: 2, amount: 0.1, seed })` gives a multiplier that does:
-  `fire.intensity = 1.8 * flicker(clock.frame, { seed: 1 })`, inside the `clock.tick` branch.
+  `fire.intensity = 1.8 * flicker(clock.frame, { seed: 1 })`, inside the `clock.tick` branch. In
+  something that loops (a scene, a title screen), give it the loop's length in frames
+  (`{ loop: 24 }`) so it repeats exactly, with no jump at the seam.
 - A glowing piece's `glowStrength` about 0.7 to 0.9 reads as flame, about 1.1 as fairy lights; 2 or
   more blows out to white.
 - The lens's grain is redrawn every frame. In a dark or full-screen scene it was the biggest share of

@@ -13,7 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { applyClay, clay, clayUnit, claySet, setupRenderer, seekClip, boil, frame as fit, flicker } from './clay.js';
 import { clayLens } from './lens.js';
-import { checkScene, placementOrder, loopFrames, seeded, orbitLimits, regionStats } from './scene-plan.js';
+import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats } from './scene-plan.js';
 
 const FPS = 12;
 
@@ -23,7 +23,8 @@ export function modelInfo(gltf) {
   const box = new THREE.Box3().setFromObject(gltf.scene);
   return {
     height: cg?.height || box.max.y - box.min.y || 1,
-    clips: gltf.animations.map((c) => ({ name: c.name, frames: c.userData?.frames ?? Math.round(c.duration * FPS), loop: !!c.userData?.loop })),
+    // Clips from other tools don't say whether they loop: take them as loops, as most are (idle, walk).
+    clips: gltf.animations.map((c) => ({ name: c.name, frames: c.userData?.frames ?? Math.round(c.duration * FPS), loop: cg ? !!c.userData?.loop : true })),
     floats: !!cg?.floats, claygen: !!cg,
   };
 }
@@ -235,7 +236,7 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
     if (p.spec.clip == null) continue;
     const clip = p.gltf.animations.find((c) => c.name === p.spec.clip);
     const mixer = new THREE.AnimationMixer(p.inst), action = mixer.clipAction(clip);
-    if (!clip.userData?.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+    if (p.info.claygen && !clip.userData?.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
     action.play();
     actors.push({ p, mixer, action, offset: p.spec.offset ?? 0, mats: p.spec.still ? null : clayMats(p.inst) });
   }
@@ -243,7 +244,7 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
   const setMats = [...clayMats(scene)].filter((m) => !puppetMats.has(m));
   const frames = loopFrames(specs, have, { fps: FPS, seconds: seconds ?? S.seconds ?? null });
   let flickerOn = true;
-  const flick = (frame, o) => (flickerOn ? flicker(frame, o) : 1);
+  const flick = (frame, o) => (flickerOn ? flicker(frame, { loop: frames, ...o }) : 1);
 
   const camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.05, 100);
   const out = {
@@ -267,7 +268,8 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
       boil(f);
       if (puppetBoil != null) for (const m of puppetMats) m.userData.clay.uClaySeed.value = puppetBoil % 997;
       if (setBoil != null) for (const m of setMats) m.userData.clay.uClaySeed.value = setBoil % 997;
-      for (const g of glows) g.light.intensity = g.base * (g.flicker ? flick(f, { seed: g.seed }) : 1);
+      // ±6%: within a short loop a light has to drift faster to come round again, so it moves less.
+      for (const g of glows) g.light.intensity = g.base * (g.flicker ? flick(f, { seed: g.seed, amount: 0.06 }) : 1);
       if (mod.tick) mod.tick({ t: hf / FPS, frame: hf, loop: frames / FPS, frames, models, set, room, random: seeded(`${meta.name}:${hf}`), flicker: flick, unit, THREE, ...built });
       return f;
     },
@@ -299,6 +301,7 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
       let triangles = 0;
       scene.traverse((o) => { if (o.isMesh && shown(o)) triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
       if (triangles > 300000) warn.push(`${triangles} triangles in all: over 300,000 is heavy for phones; lower some models' detail`);
+      warn.push(...loopSeams(specs, have, frames));
       return { warnings: [...new Set(warn)], notes: [...new Set(notes)], triangles };
     },
   };

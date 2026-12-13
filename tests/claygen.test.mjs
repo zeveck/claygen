@@ -266,6 +266,7 @@ test('applyClay { unit }: the clay surface is the same real size on a small pupp
 
 test('flicker: steps every few frames, stays within its amount, drifts rather than jumps (#12)', () => {
   const dir = kitDir();
+  const dir2 = kitDir();
   fs.writeFileSync(path.join(dir, 'f.mjs'), `import { flicker } from './kit/clay.js';
     console.log(JSON.stringify([...Array(240).keys()].map((f) => flicker(f, { every: 2, amount: 0.1, seed: 3 }))));`);
   const r = spawnSync(process.execPath, ['f.mjs'], { cwd: dir, encoding: 'utf8' });
@@ -277,6 +278,15 @@ test('flicker: steps every few frames, stays within its amount, drifts rather th
   assert.ok(Math.max(...v) - Math.min(...v) > 0.1, 'it does change');
   const steps = v.slice(2).map((x, i) => Math.abs(x - v[i]));
   assert.ok(Math.max(...steps) < 0.035, `each step drifts a little, never jumps (${Math.max(...steps).toFixed(3)})`);
+  // Given the loop's length, it repeats over it with no bigger step at the seam.
+  const r2 = spawnSync(process.execPath, ['-e', `import('./kit/clay.js').then(({ flicker }) => console.log(JSON.stringify([...Array(96).keys()].map((f) => flicker(f, { loop: 48, seed: 2 })))))`], { cwd: dir2, encoding: 'utf8' });
+  const w = JSON.parse(r2.stdout.trim() || '[]');
+  assert.equal(w.length, 96, r2.stderr);
+  assert.equal(w[48], w[0], 'the same at the start of every loop');
+  const ws = w.slice(1).map((x, i) => Math.abs(x - w[i]));
+  assert.ok(Math.abs(w[48] - w[47]) <= Math.max(...ws.slice(0, 46)) + 1e-9, 'no jump at the seam');
+  assert.ok(Math.max(...ws) < 0.04);
+  fs.rmSync(dir2, { recursive: true, force: true });
 });
 
 test('applyClay: again gives the same clay, a group goes model by model, glass stays clear', async () => {
@@ -407,6 +417,8 @@ test('scene plan: loops every clip fits evenly, orbit limits, motion per region,
   assert.equal(plan.loopFrames([{ model: 'a', clip: 'odd' }, { model: 'b', clip: 'look' }], have), 36, 'too long a common length: the longest clip');
   assert.equal(plan.loopFrames([{ model: 'a' }], have), 24, 'no clips: two seconds');
   assert.equal(plan.loopFrames([], have, { seconds: 3 }), 36);
+  const seams = plan.loopSeams([{ id: 'x', model: 'a', clip: 'odd' }, { id: 'y', model: 'b', clip: 'look' }], have, 36).join();
+  assert.match(seams, /x's odd \(35 frames\) doesn't fit the 36-frame loop/); assert.doesNotMatch(seams, /y's/);
   const l = plan.orbitLimits({ azimuth: 0.2, polar: 1.2, distance: 4 }, { yaw: 0.5 });
   assert.deepEqual([l.minAzimuthAngle, l.maxAzimuthAngle], [0.2 - 0.5, 0.2 + 0.5]);
   assert.ok(l.minDistance < 4 && l.maxDistance > 4 && l.minPolarAngle <= 1.2 && l.maxPolarAngle >= 1.2);
@@ -517,6 +529,13 @@ test('CLI scene: checks, dry run, the folder, --embed, and never writes over ano
   assert.ok(!fs.existsSync(path.join(out, 'models/blob.glb')), 'remade: the old model file is gone');
   const j = JSON.parse(fs.readFileSync(path.join(out, 'models/blob.glb.json'), 'utf8'));
   assert.ok(Buffer.from(j.glb, 'base64').equals(fs.readFileSync(path.join(dir, 'models/blob/blob.glb'))), 'the embedded model is the same bytes');
+  fs.mkdirSync(path.join(dir, 'other')); fs.copyFileSync(path.join(dir, 'models/blob/blob.glb'), path.join(dir, 'other/blob.glb'));
+  fs.writeFileSync(path.join(dir, 'two.scene.js'), "export const meta = { name: 'two', title: 'A $& B' };\nexport const scene = { models: [{ model: 'blob' }, { id: 'b2', model: 'other/blob.glb' }] };\n");
+  const two = cli(['scene', 'two.scene.js', '--dir', 'models', '--no-render'], dir);
+  assert.equal(two.json.success, true, two.stdout);
+  const thtml = fs.readFileSync(path.join(dir, 'scenes/two/index.html'), 'utf8');
+  assert.deepEqual(JSON.parse(thtml.match(/id="config">(.*?)<\/script>/s)[1]).files, { blob: 'models/blob.glb', 'other/blob.glb': 'models/blob-2.glb' }, 'two files called blob each keep their own');
+  assert.match(thtml, /<title>A \$&amp; B<\/title>/, 'a $ in the title stays as written');
   fs.mkdirSync(path.join(dir, 'mine')); fs.writeFileSync(path.join(dir, 'mine/notes.txt'), 'mine');
   const clash = cli(['scene', 'den.scene.js', '--dir', 'models', '--no-render', '--out', 'mine'], dir);
   assert.match(clash.json.error, /already has other things in it/);

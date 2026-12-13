@@ -76,7 +76,7 @@ export function tick({ t, frame, loop, models, set, random, flicker, snow }) {}
 | `on` | stand on that model: on its surface straight below, measured, not guessed |
 | `in` | inside that model (a fish in a tank), with `at` in that model's own units (about 1 tall) |
 | `against` | `'back'`: its back against the back wall |
-| `clip`, `offset` | the clip it plays, looping, and how many seconds into it it starts (stagger puppets) |
+| `clip`, `offset` | the clip it plays, looping, and how many seconds into it it starts (stagger puppets). A .glb from another tool's clips are taken as loops |
 | `still` | part of the set even if it plays a clip: it doesn't boil (a fish tank's water, a clock) |
 | `hero` | what the scene is about: the camera frames the heroes and the lens follows them |
 | `floats` | meant to float: no warning |
@@ -106,8 +106,9 @@ Models standing on the floor stand on whatever the room put there (the rug, the 
 - `tick` runs on each stop-motion frame, with `t` the time in the loop (seconds), `frame`, and `loop`
   its length. Make motion repeat over `loop` (`Math.sin(t / loop * Math.PI * 2)`), or the loop jumps
   at its seam. Its `random()` is seeded per frame.
-- Change lights with `flicker(frame, { every: 2, amount: 0.1, seed })`, never by a new random value
-  each frame: a light reaches the whole room, so it pumps.
+- Change lights with the `flicker` tick is given (`flicker(frame, { every: 2, amount: 0.1, seed })`,
+  already set to repeat over the loop), never by a new random value each frame: a light reaches the
+  whole room, so it pumps.
 
 ## 4. Make it
 

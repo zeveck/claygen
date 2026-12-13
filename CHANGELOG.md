@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.13.4
+
+Fixes from an independent review of scenes:
+
+- A loop whose clips don't fit it evenly says so: a warning names the clip that jumps at the seam and
+  suggests a length, and loops up to 10 seconds are allowed so more clips fit.
+- Lights repeat over the loop: `flicker(frame, { loop })` comes round exactly, so a fire no longer
+  jumps in brightness at a loop's seam (scenes do this by themselves, at ±6%).
+- Clips in another tool's GLB play as loops instead of once.
+- Two models with the same file name each keep their own file in the scene folder.
+- A `$` in a scene's title no longer garbles the page.
+
 ## v2026.12.13.3
 
 Lessons from making a real scene end to end (a hedgehog and a mouse by a stove, in a den):

@@ -266,7 +266,12 @@ export function seekClip(mixer, action, t) {
 // stop-motion frame, drifting smoothly within about ±amount, so a fire looks alive without pumping the
 // whole room. A light reaches everything, so a light change shows everywhere at once (#12). Returns a
 // multiplier near 1: light.intensity = base * flicker(clock.frame, { seed: 2 }).
-export function flicker(frame, { every = 2, amount = 0.1, seed = 0 } = {}) {
+// Give `loop` (the loop's length in frames) and it repeats exactly over the loop, with no jump at its seam.
+export function flicker(frame, { every = 2, amount = 0.1, seed = 0, loop = null } = {}) {
+  if (loop) {
+    const steps = Math.max(1, Math.round(loop / every)), u = (2 * Math.PI * Math.floor((((frame % loop) + loop) % loop) / every)) / steps;
+    return 1 + amount * (0.65 * Math.sin(u + seed) + 0.35 * Math.sin(2 * u + seed * 1.7));   // whole cycles over the loop
+  }
   const s = Math.floor(frame / every) + seed * 37.1;
   // Slow waves: each step moves it only a few hundredths of its range, so it drifts, never jumps.
   const wave = 0.5 * Math.sin(s * 0.15 + seed) + 0.3 * Math.sin(s * 0.37 + seed * 1.7) + 0.2 * Math.sin(s * 0.71 + seed * 2.9);

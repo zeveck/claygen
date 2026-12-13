@@ -360,7 +360,12 @@ async function cmdScene(opts) {
   const frames = loopFrames(check.specs, have, { seconds: seconds ?? (mod.scene.seconds ?? null) });
   const embed = !!opts.embed;
   const fileOf = {};
-  for (const [model, src] of Object.entries(sources)) fileOf[model] = `models/${safeName(path.basename(src, ".glb"))}.glb${embed ? ".json" : ""}`;
+  const taken = new Set();
+  for (const [model, src] of Object.entries(sources)) {
+    const base = safeName(path.basename(src, ".glb"));
+    let n = base; for (let v = 2; taken.has(n); v++) n = `${base}-${v}`;
+    taken.add(n); fileOf[model] = `models/${n}.glb${embed ? ".json" : ""}`;
+  }
   const record = path.join(out, "claygen-scene.json");
   if (fs.existsSync(out) && fs.readdirSync(out).length && !fs.existsSync(record)) throw new ClaygenError(`${out} already has other things in it: choose another --out.`);
   const plan = { name, out, page: path.join(out, "index.html"), still: opts["no-render"] ? null : path.join(out, "renders", "still.png"), loop: opts["no-render"] ? null : path.join(out, "renders", "loop.webp"), loopSheet: opts["no-render"] ? null : path.join(out, "renders", "loop-sheet.png"), models: Object.keys(sources), frames, seconds: +(frames / 12).toFixed(3), size: [w, h], embed };
@@ -380,8 +385,8 @@ async function cmdScene(opts) {
   fs.copyFileSync(abs, path.join(out, "scene.js"));
   const title = meta.title || name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
   const page = fs.readFileSync(path.join(SKILL_DIR, "viewer", "scene.html"), "utf8")
-    .replaceAll("{{TITLE}}", escHtml(title))
-    .replace("{{CONFIG}}", JSON.stringify({ files: fileOf, seconds }).replace(/</g, "\\u003c"));
+    .replaceAll("{{TITLE}}", () => escHtml(title))
+    .replace("{{CONFIG}}", () => JSON.stringify({ files: fileOf, seconds }).replace(/</g, "\\u003c"));
   fs.writeFileSync(plan.page, page);
   const models = check.specs.map((s) => ({ id: s.id, model: s.model, file: fileOf[s.model], height: s.height ?? (have[s.model] && have[s.model].height) ?? null, scale: s.scale, clip: s.clip ?? null, still: !!s.still || s.clip == null, hero: !!s.hero }));
   const rec = { name, title, claygenVersion: VERSION, createdAt: new Date().toISOString(), scene: "scene.js", page: "index.html", models, loop: { frames, fps: 12, seconds: plan.seconds }, embed, private: !!meta.private, renders: {}, warnings: [], notes: [], motion: null };

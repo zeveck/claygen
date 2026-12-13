@@ -86,7 +86,7 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 // A loop that every chosen looping clip divides evenly, so the loop has no jump at its seam: the least
 // common multiple of their lengths in frames, if that's no longer than `max` frames, else the longest.
 // With no looping clips: two seconds. `seconds` chooses it outright.
-export function loopFrames(specs, have = {}, { fps = 12, max = 96, seconds = null } = {}) {
+export function loopFrames(specs, have = {}, { fps = 12, max = 120, seconds = null } = {}) {
   if (seconds != null) return Math.max(1, Math.round(seconds * fps));
   const lengths = [];
   for (const s of specs) {
@@ -96,6 +96,16 @@ export function loopFrames(specs, have = {}, { fps = 12, max = 96, seconds = nul
   if (!lengths.length) return 2 * fps;
   const lcm = lengths.reduce((a, b) => (a / gcd(a, b)) * b);
   return lcm <= max ? lcm : Math.max(...lengths);
+}
+
+// The looping clips that don't fit a loop of `frames` evenly: each jumps at the loop's seam.
+export function loopSeams(specs, have = {}, frames) {
+  const out = [];
+  for (const s of specs) {
+    const c = s.clip != null && have[s.model] ? (have[s.model].clips || []).find((x) => x.name === s.clip) : null;
+    if (c && c.loop && c.frames > 0 && frames % c.frames) out.push(`${s.id}'s ${s.clip} (${c.frames} frames) doesn't fit the ${frames}-frame loop evenly, so it jumps at the seam: choose seconds that it divides`);
+  }
+  return out;
 }
 
 // OrbitControls limits: the azimuth within ±yaw of the framed shot's, the polar angle (from straight up)
