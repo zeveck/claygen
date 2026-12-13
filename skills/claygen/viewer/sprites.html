@@ -9,7 +9,7 @@
 // ?glb=/model.glb&clips=a,b&angle=side|three-quarter|top&dirs=1|4|8&size=256&shadow=1&light=studio
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { applyClay, claySet, setupRenderer, boil, seekClip, boundsNow } from '../kit/clay.js';
+import { applyClay, claySet, setupRenderer, boil, seekClip } from '../kit/clay.js';
 const q = new URLSearchParams(location.search);
 const res = {};
 const run = async () => {
@@ -69,12 +69,18 @@ try {
   };
   const list = clips.length ? clips : [null];   // a model with no clips: one still
 
-  // One box over every frame of every clip and direction, in the camera's view, with a margin.
-  const vb = new THREE.Box3(), tmp = new THREE.Box3(), v = new THREE.Vector3(), inv = camera.matrixWorldInverse;
+  // One box over every frame of every clip and direction, in the camera's view, with a margin. It's measured
+  // from the model's own points as posed (bent limbs included), seen through the camera: a box taken in the
+  // world and then turned to the camera is looser, most for a long or deep model, and wastes the frame.
+  const vb = new THREE.Box3(), v = new THREE.Vector3(), inv = camera.matrixWorldInverse, m = new THREE.Matrix4();
   for (const [, turn] of DIRS) for (const clip of list) for (let f = 0; f < framesOf(clip); f++) {
     holder.rotation.y = turn; pose(clip, f); scene.updateMatrixWorld(true);
-    boundsNow(holder, tmp);
-    for (let i = 0; i < 8; i++) { v.set(i & 1 ? tmp.max.x : tmp.min.x, i & 2 ? tmp.max.y : tmp.min.y, i & 4 ? tmp.max.z : tmp.min.z).applyMatrix4(inv); vb.expandByPoint(v); }
+    holder.traverse((o) => {
+      if (!o.isMesh || !o.visible || !o.geometry?.attributes?.position) return;
+      m.multiplyMatrices(inv, o.matrixWorld);
+      const n = o.geometry.attributes.position.count;
+      for (let i = 0; i < n; i++) { o.getVertexPosition(i, v); vb.expandByPoint(v.applyMatrix4(m)); }
+    });
   }
   const pad = 0.06 + (shadow ? 0.12 : 0);
   const left = vb.min.x - pad, right = vb.max.x + pad, top = vb.max.y + 0.04, bottom = vb.min.y - (shadow ? pad : 0.04);

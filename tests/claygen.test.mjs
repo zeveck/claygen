@@ -842,6 +842,7 @@ test('CLI sprites: options are checked, a dry run says what it would write (game
   assert.match(page, /set\.key\.castShadow = false/, 'the key stays where the set puts it, as on the sheet');
   assert.match(page, /new THREE\.DirectionalLight\(0xffffff, 0\)/, 'the contact shadow comes from a light that adds no light');
   assert.doesNotMatch(page, /set\.key\.position\.set/, 'the key is not moved overhead');
+  assert.match(page, /o\.getVertexPosition\(i, v\); vb\.expandByPoint\(v\.applyMatrix4\(m\)\)/, 'the frame is measured from the posed points, seen through the camera');
   assert.match(page, /res\.heightPx = Math\.round\(H \/ \(top - bottom\)\)/, 'the JSON says how many pixels the model\'s height takes');
   const src = fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8');
   assert.match(src, /height: state\.height, heightPx: state\.heightPx/);

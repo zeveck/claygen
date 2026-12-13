@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.13.16
+
+- A sprite's frame is measured from the model's own points as posed, seen through the camera, instead of
+  from a box taken in the world and turned to the camera. The looser box wasted the frame on a long or
+  deep model: a Heffalump-sized creature at `--size 256` now has 223 pixels of height instead of 204, in
+  a strip no wider for its height (found making a 2D clay game with gamegen).
+
 ## v2026.12.13.15
 
 Found making a 2D clay game with gamegen:
