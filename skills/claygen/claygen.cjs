@@ -479,10 +479,11 @@ async function cmdSprites(opts) {
     }
   } });
   for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, files: files[c.name] };
-  const record = { name: t.name, claygenVersion: VERSION, angle, frame: state.frame, anchor: state.anchor, directions: state.dirs,
+  const record = { name: t.name, claygenVersion: VERSION, angle, frame: state.frame, anchor: state.anchor, height: state.height, heightPx: state.heightPx,
+    directions: state.dirs,
     mirror: dirs === 1 ? "The strips face right; flip them for left (the light flips with them)." : null, shadow: !opts["no-shadow"], clips: sheets, bytes };
   fs.writeFileSync(path.join(out, `${t.name}.json`), `${JSON.stringify(record, null, 2)}\n`);
-  return { success: true, out, json: path.join(out, `${t.name}.json`), frame: state.frame, anchor: state.anchor, directions: state.dirs, clips: Object.keys(sheets), bytes, kb: Math.round(bytes / 1024) };
+  return { success: true, out, json: path.join(out, `${t.name}.json`), frame: state.frame, anchor: state.anchor, height: state.height, heightPx: state.heightPx, directions: state.dirs, clips: Object.keys(sheets), bytes, kb: Math.round(bytes / 1024) };
 }
 
 // --- View ----------------------------------------------------------------------------------------

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.13.14
+
+- A sprite's JSON says how tall the model is (`height`, in meters) and how many pixels that takes in a
+  frame (`heightPx`). The frame fits every pose of every clip, so a model whose jump raises its arms
+  fills less of it; with `heightPx` a 2D game draws a whole cast at their own heights (found making a
+  2D clay game with gamegen).
+
 ## v2026.12.13.13
 
 - A scene over its triangle budget (300,000) names the models to lighten: the heaviest of those that are

@@ -102,6 +102,9 @@ try {
       return out.toDataURL('image/png');
     },
   };
+  // The model is 1 unit tall, so this is how many pixels its height takes: a game draws each sprite at
+  // its own height from this, whatever room its clips needed in the frame.
+  res.height = height; res.heightPx = Math.round(H / (top - bottom));
   res.ok = true; res.frame = [W, H]; res.anchor = anchor; res.dirs = DIRS.map((d) => d[0]);
   res.clips = list.map((c) => c ? { name: c.name, frames: framesOf(c), fps: c.userData?.fps || 12, loop: !!c.userData?.loop } : { name: 'still', frames: 1, fps: 12, loop: false });
 } catch (e) { res.error = String(e.stack || e); }

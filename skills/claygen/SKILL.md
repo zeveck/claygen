@@ -102,7 +102,7 @@ Look at the frames, not the code.
 | `render <name or file.glb>` | A still (`--still <frame>`) or a loop (`--loop --clip <name>`, needs ffmpeg) on the set |
 | `inspect <name or file.glb>` | Size, parts, triangles, clips (instant) |
 | `kit <folder>` | Copy the runtime kit and three.js into a game or page |
-| `sprites <name or file.glb>` | Clay sprites for a 2D game: each clip as a strip of transparent frames from one angle (`--angle`, `--dirs`, `--size`, `--clips`, `--no-shadow`), with a JSON of frame size and feet anchor; see `references/runtime.md` |
+| `sprites <name or file.glb>` | Clay sprites for a 2D game: each clip as a strip of transparent frames from one angle (`--angle`, `--dirs`, `--size`, `--clips`, `--no-shadow`), with a JSON of frame size, feet anchor and the height in pixels; see `references/runtime.md` |
 | `view <name or file.glb>` | An interactive viewer in the browser, on this computer only, until stopped: orbit, play each clip, show the joints (`--port`). Start it in the background and tell the person its address; stop it when they're done |
 | `scene <scene.js>` | Place models in a scene: a folder with the page, `renders/still.png`, `loop.webp`, `loop-sheet.png` and `claygen-scene.json` (see `references/scenes.md`) |
 

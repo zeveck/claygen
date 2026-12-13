@@ -178,13 +178,18 @@ node ${CLAUDE_SKILL_DIR}/claygen.cjs sprites hero --clips idle,walk,jump --angle
 
 Each clip becomes a strip of frames (`<name>-<clip>.png`, or `<name>-<clip>-<direction>.png` with
 `--dirs 4` or `8`) on a transparent background, on twos, with the clay's boil and the set's light in
-them. `<name>.json` gives the frame size, the anchor (the feet, in pixels from a frame's top left, the
-same for every clip and direction), and each clip's frames, fps and whether it loops. A model with no
+them. `<name>.json` gives the frame size, the model's height in pixels (`heightPx`), the anchor (the
+feet, in pixels from a frame's top left, the same for every clip and direction), and each clip's frames,
+fps and whether it loops. A model with no
 clips gives one still (a prop, a piece of scenery).
 
 - `--angle`: `side` (nearly level, for side-scrollers), `three-quarter` or `top` (for top-down games).
 - `--dirs 1` faces right; a side-scroller flips it for left (the light flips with it, which is rarely
   noticed). `--dirs 4` is front, right, back and left; `8` adds the diagonals.
+- The frame fits every pose of every clip, so how much of it the model fills depends on its clips (arms
+  raised in a jump leave room above the head). To draw a cast at their own heights, scale each sprite by
+  its JSON's `heightPx` (the pixels its height in meters, `height`, takes in a frame): on screen,
+  `scale = height * pixelsPerMeter / heightPx`, the same `pixelsPerMeter` for the whole cast.
 - `--size` is a frame's height in pixels: 256 stays crisp on phones at a typical sprite size; draw
   sprites at no more than that size on screen. The JSON says the strips' total bytes.
 - A soft contact shadow is drawn under the feet; `--no-shadow` leaves it out for a game that draws its own.

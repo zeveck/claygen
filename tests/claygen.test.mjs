@@ -817,6 +817,9 @@ test('CLI sprites: options are checked, a dry run says what it would write (game
   const page = fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8');
   assert.match(page, /alpha: true/); assert.match(page, /OrthographicCamera/); assert.match(page, /ShadowMaterial/);
   assert.match(page, /un-premultiplied/, 'edges carry no dark fringe');
+  assert.match(page, /res\.heightPx = Math\.round\(H \/ \(top - bottom\)\)/, 'the JSON says how many pixels the model\'s height takes');
+  const src = fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8');
+  assert.match(src, /height: state\.height, heightPx: state\.heightPx/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
