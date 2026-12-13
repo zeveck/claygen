@@ -429,7 +429,7 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
     export const meta = { name: 'test-den' };
     export const scene = {
       models: [
-        { id: 'table', model: 'ball', height: 0.5 },
+        { id: 'table', model: 'ball', height: 0.5, glowLight: { colour: 0xffa050 } },
         { id: 'blob', model: 'blob', on: 'table', clip: 'hop', hero: true, height: 0.2 },
         { id: 'blob2', model: 'blob', at: [0.5, 0.5], clip: 'hop', offset: 0.25, height: 0.2, hero: true },
         { id: 'float', model: 'ball', at: [-0.7, 0.3, 0], height: 0.1 },
@@ -453,11 +453,14 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
     const boils = (id) => { const s = new Set(); w.models[id].traverse((o) => { if (o.isMesh && o.material.userData.clay) s.add(o.material.userData.clay.uClayBoil.value); }); return [...s]; };
     const times = () => w.actors.map((a) => +a.action.time.toFixed(4));
     w.seek(0); const t0 = times(); w.seek(0.5); const t1 = times();
+    w.seek(0.5, { poseT: 0 }); const held = [times(), mod.ticks[mod.ticks.length - 1][0]];
+    const lights = []; w.scene.traverse((o) => { if (o.isPointLight) lights.push({ i: o.intensity / w.set.key.intensity, y: o.position.y }); });
+    const walls = []; w.room.group.traverse((o) => { if (o.isMesh && o.geometry.parameters.height === w.room.height) walls.push(o.position.x); });
     const crate = w.scene.getObjectByName('crate');
     const rep = w.warnings();
     console.log(JSON.stringify({ blobH: box('blob').max.y - box('blob').min.y, blobFoot: box('blob').min.y, tableTop: box('table').max.y,
       blob2Foot: box('blob2').min.y, boilBlob: boils('blob'), boilTable: boils('table'), boilQuiet: boils('quiet'), unit: w.unit, frames: w.frames,
-      t0, t1, ticks: mod.ticks.slice(0, 2), crateBoil: crate.material.userData.clay.uClayBoil.value, crateScale: crate.material.userData.clay.uClayScale.value, rep }));`);
+      t0, t1, held, lights, walls, roomWidth: w.room.width, ticks: mod.ticks.slice(0, 2), crateBoil: crate.material.userData.clay.uClayBoil.value, crateScale: crate.material.userData.clay.uClayScale.value, rep }));`);
   const r = spawnSync(process.execPath, ['run.mjs'], { cwd: dir, encoding: 'utf8' });
   fs.rmSync(dir, { recursive: true, force: true });
   const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
@@ -474,6 +477,11 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
   assert.deepEqual(o.t0, [0, 0.25], 'clips start with their offsets');
   assert.deepEqual(o.t1, [0.5, 0.75]);
   assert.deepEqual(o.ticks, [[0, true], [6, true]], 'tick gets the frame and what build returned');
+  assert.deepEqual(o.held, [[0, 0.25], 0], 'the motion check can hold the poses and tick at an earlier frame');
+  assert.equal(o.lights.length, 1);
+  assert.ok(Math.abs(o.lights[0].i / (0.3 * 0.5 * 0.5) - 1) < 0.05, `a glow light is 0.3 of the key one model-height away (${o.lights[0].i})`);
+  assert.equal(o.walls.length, 3, 'a back wall and two side walls');
+  assert.ok(o.roomWidth >= 6);
   const warn = o.rep.warnings.join('\n');
   assert.match(warn, /float floats/);
   assert.match(warn, /far is outside the framed shot/);

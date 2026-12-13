@@ -88,7 +88,7 @@ Models standing on the floor stand on whatever the room put there (the rug, the 
 
 | Field | Meaning |
 |---|---|
-| `room` | a room in clay: `back` (z of the back wall, default -1), `width`, `depth`, `height`, `floor` (boards in that colour, `false` for none), `wall`, `panelling` (and `panellingHeight`), `rug` (a colour, or `{ colour, size: [w, d], at: [x, z], trim }`), `window` (`true` or `{ at: [x, y], size: [w, h], view: 'night' or 'day', frame }`). Without a room, the set's sweep backdrop |
+| `room` | a room in clay, with a back wall and two side walls: `back` (z of the back wall, default -1), `width` and `depth` (default: big enough that the orbit never sees past the walls), `height`, `floor` (boards in that colour, `false` for none), `wall`, `panelling` (and `panellingHeight`), `rug` (a colour, or `{ colour, size: [w, d], at: [x, z], trim }`), `window` (`true` or `{ at: [x, y], size: [w, h], view: 'night' or 'day', frame }`). Without a room, the set's sweep backdrop |
 | `light` | a preset (`studio`, `morning`, `golden`, `overcast`, `night`) or `{ preset, key, fill, rim, exposure }` |
 | `lens` | `{ blur, band, vignette, grain }`: blur about 1.4, grain 0.015 for a dark room |
 | `camera` | `{ frame: 'heroes' }` (the default) or `'all'`, with `margin` (2: the heroes fill half the width), `dir` (default `[0, 0.24, 1]`, slightly from above); or `{ target, dir, width, height }` by hand. `tallDir` and `tallFov` for phones held upright |
@@ -144,8 +144,8 @@ placement first (cheap: edit the scene file and run it again), models only when 
 - [ ] **The light is warm and readable;** no part blown out to white.
 - [ ] **The loop:** the puppets move as their clips say, and nothing jumps at the seam.
 - [ ] **The JSON `warnings` list is empty.**
-- [ ] **The motion check:** `motion.set` (the puppets held still, grain off) is what the set does
-      between frames: every region's `strong` under 0.001 (0.1%), and its `mean` under about 0.5. If
+- [ ] **The motion check:** `motion.set` (the puppets and `tick`'s motion held still, grain off) is
+      what the set does between frames by itself: every region's `strong` under 0.001 (0.1%), and its `mean` under about 0.5. If
       not, the other rows say which cause: `noGrain`, `noFlicker`, `noSetBoil`, `noBoil` each switch
       one off.
 

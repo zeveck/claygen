@@ -1,5 +1,19 @@
 # Changelog
 
+## v2026.12.13.3
+
+Lessons from making a real scene end to end (a hedgehog and a mouse by a stove, in a den):
+
+- A glowing piece's light sits at its glow and its strength is relative to the key light (default
+  0.3 of it, one model-height away), so a stove's fire lights the room instead of blowing the stove
+  and the rug out to white.
+- The room has side walls, and by default it's big enough that no view the orbit allows sees past
+  its walls; the rug is thinner, and the panelling's strips are spaced to its height.
+- The motion check holds `tick()`'s motion (snow, a swimming fish) with the puppets when it measures
+  the set, so only real shimmer (boil, flicker) counts against it.
+- The page has `window.__scene.snap()`, which draws and returns a picture, for checks where a
+  screenshot times out on a busy page.
+
 ## v2026.12.13.2
 
 - Whole scenes (#15): `claygen scene <scene.js>` puts models made with `make` together in a set

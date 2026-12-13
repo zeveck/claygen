@@ -32,11 +32,13 @@ const below = (o, root) => { for (let p = o; p; p = p.parent) if (p === root) re
 const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 const clayMats = (root) => { const out = new Set(); root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.userData?.clay) out.add(m); }); return out; };
 
-// A room shell in clay, built in code: floorboards, a back wall with panelling and a dado rail, a rug and
-// a window. Sizes in meters; the back wall's face is at z = back. Nothing in it boils.
-function buildRoom(R, { back, sceneClay, random }) {
+// A room shell in clay, built in code: floorboards, a back wall and two side walls with panelling and a
+// dado rail, a rug and a window. Sizes in meters; the back wall's face is at z = back. By default it's big
+// enough that no view the orbit allows sees past its walls (span: the framed shot's width). Nothing in it
+// boils.
+function buildRoom(R, { back, sceneClay, random, span = 1 }) {
   const g = new THREE.Group(); g.name = 'room';
-  const W = R.width ?? 6, H = R.height ?? 2.6, front = back + (R.depth ?? 4);
+  const W = R.width ?? Math.max(6, span * 7), H = R.height ?? 2.6, front = back + (R.depth ?? Math.max(4, span * 5));
   const box = (w, h, d, colour, x, y, z, o = {}) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), sceneClay(colour, o));
     m.position.set(x, y, z); m.receiveShadow = true; m.castShadow = !!o.cast; g.add(m); return m;
@@ -51,14 +53,16 @@ function buildRoom(R, { back, sceneClay, random }) {
     }
     box(W + 0.4, 0.01, front - back, 0x2a1c14, 0, -0.035, (back + front) / 2);   // the dark between the boards
   }
-  const wall = R.wall ?? 0x5f7a64;
+  const wall = R.wall ?? 0x5f7a64, mid = (back + front) / 2, D = front - back;
   box(W, H, 0.06, wall, 0, H / 2, back - 0.03, { detail: 0.6, prints: 0.15 });
+  for (const s of [-1, 1]) box(0.06, H, D, wall, s * (W / 2 + 0.03), H / 2, mid, { detail: 0.6, prints: 0.15 });
   let face = back;
   if (R.panelling != null) {
     const ph = R.panellingHeight ?? 0.9, pc = R.panelling;
+    for (const s of [-1, 1]) box(0.025, ph, D, pc, s * (W / 2 - 0.0125), ph / 2, mid, { detail: 0.6 });
     box(W, ph, 0.025, pc, 0, ph / 2, back + 0.0125, { detail: 0.6 });
     box(W, 0.045, 0.045, new THREE.Color(pc).multiplyScalar(0.92), 0, ph, back + 0.022, { detail: 0.6, cast: true });
-    for (let x = -W / 2 + 0.45; x < W / 2; x += 0.6) box(0.03, ph * 0.8, 0.012, new THREE.Color(pc).multiplyScalar(0.9), x, ph * 0.45, back + 0.03, { detail: 0.5 });
+    for (let x = -W / 2 + ph * 0.6; x < W / 2; x += ph * 1.3) box(0.03, ph * 0.8, 0.012, new THREE.Color(pc).multiplyScalar(0.9), x, ph * 0.45, back + 0.03, { detail: 0.5 });
     face = back + 0.025;
   }
   if (R.rug != null) {
@@ -66,10 +70,10 @@ function buildRoom(R, { back, sceneClay, random }) {
     const [rw, rd] = r.size ?? [1.8, 1.2], [rx, rz] = r.at ?? [0, back + 1.1];
     const mat = sceneClay(r.colour ?? 0xa8383a, { detail: 1.2, prints: 0.3 });
     Object.assign(mat, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-    const rug = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.012, 64), mat);
-    rug.scale.set(rw, 1, rd); rug.position.set(rx, 0.006, rz); rug.receiveShadow = true; g.add(rug);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.012, 8, 64).rotateX(Math.PI / 2), sceneClay(r.trim ?? new THREE.Color(r.colour ?? 0xa8383a).lerp(new THREE.Color(0xf0e0c0), 0.5), { detail: 0.8 }));
-    rim.scale.set(rw, 1, rd); rim.position.set(rx, 0.01, rz); rim.receiveShadow = true; g.add(rim);
+    const rug = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.007, 64), mat);
+    rug.scale.set(rw, 1, rd); rug.position.set(rx, 0.0035, rz); rug.receiveShadow = true; g.add(rug);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.006, 8, 64).rotateX(Math.PI / 2), sceneClay(r.trim ?? new THREE.Color(r.colour ?? 0xa8383a).lerp(new THREE.Color(0xf0e0c0), 0.25), { detail: 0.8 }));
+    rim.scale.set(rw, 1, rd); rim.position.set(rx, 0.005, rz); rim.receiveShadow = true; g.add(rim);
   }
   if (R.window) {
     const w = typeof R.window === 'object' ? R.window : {};
@@ -186,7 +190,7 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
   const sceneClay = (colour, o = {}) => clayUnit(clay(colour, { boil: 0, ...o }), 1 / unit, unit);
   let room = null;
   if (R) {
-    set.backdrop.visible = false; room = buildRoom(R, { back, sceneClay, random }); scene.add(room.group);
+    set.backdrop.visible = false; room = buildRoom(R, { back, sceneClay, random, span: shotSpec.width }); scene.add(room.group);
     // Models standing on the floor stand on what the room put there (a rug, the boards), and what
     // stands on them moves up with them.
     room.group.updateMatrixWorld(true);
@@ -211,8 +215,12 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
     const g = new THREE.Box3();
     p.inst.traverse((o) => { if (o.isMesh && [].concat(o.material).some((m) => m.emissive && m.emissive.getHex() !== 0)) g.union(new THREE.Box3().setFromObject(o)); });
     const at = g.isEmpty() ? boxOf(p.wrapper).getCenter(new THREE.Vector3()) : g.getCenter(new THREE.Vector3());
-    const light = new THREE.PointLight(gl.colour ?? 0xffa050, gl.intensity ?? 1.2, gl.distance ?? 3, 2);
-    light.position.copy(at).add(new THREE.Vector3(0, 0, 0.05)); scene.add(light);
+    // At the glow, a hair in front, as a fire behind a stove's window lights the room and not the stove.
+    // A point light fades with the square of the distance, so its strength is given relative to the key
+    // light one model-height away (0.3: about a third as bright as the key there).
+    const mb = boxOf(p.wrapper), h = mb.max.y - mb.min.y, fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(p.wrapper.getWorldQuaternion(new THREE.Quaternion()));
+    const light = new THREE.PointLight(gl.colour ?? 0xffa050, (gl.intensity ?? 0.3) * set.key.intensity * h * h, gl.distance ?? h * 6, 2);
+    light.position.copy(at).addScaledVector(fwd, h * 0.06); scene.add(light);
     glows.push({ light, base: light.intensity, flicker: gl.flicker !== false, seed: glows.length + 1 });
   }
 
@@ -250,15 +258,17 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
       return { target: tg.clone(), distance: dist, azimuth: sph.theta, polar: sph.phi };
     },
     // The scene at time t (seconds, looping): poses, the boil, tick(), the lights. Options for the
-    // motion check: hold the puppets' poses at poseT, their boil at puppetBoil, the set's at setBoil.
+    // motion check: hold the puppets' poses (and tick's motion) at poseT, their boil at puppetBoil, the
+    // set's at setBoil.
     seek(t, { poseT = null, puppetBoil = null, setBoil = null } = {}) {
-      const f = ((Math.round(t * FPS) % frames) + frames) % frames, tt = f / FPS;
+      const wrap = (x) => ((Math.round(x * FPS) % frames) + frames) % frames;
+      const f = wrap(t), tt = f / FPS, hf = poseT != null ? wrap(poseT) : f;
       for (const a of actors) seekClip(a.mixer, a.action, Math.max(0, (poseT ?? tt) + a.offset));
       boil(f);
       if (puppetBoil != null) for (const m of puppetMats) m.userData.clay.uClaySeed.value = puppetBoil % 997;
       if (setBoil != null) for (const m of setMats) m.userData.clay.uClaySeed.value = setBoil % 997;
       for (const g of glows) g.light.intensity = g.base * (g.flicker ? flick(f, { seed: g.seed }) : 1);
-      if (mod.tick) mod.tick({ t: tt, frame: f, loop: frames / FPS, frames, models, set, room, random: seeded(`${meta.name}:${f}`), flicker: flick, unit, THREE, ...built });
+      if (mod.tick) mod.tick({ t: hf / FPS, frame: hf, loop: frames / FPS, frames, models, set, room, random: seeded(`${meta.name}:${hf}`), flicker: flick, unit, THREE, ...built });
       return f;
     },
     // What to look at again: models floating or sunk, out of the shot, too many triangles, puppets with
@@ -354,7 +364,7 @@ export async function startScenePage({ mod, files, seconds = null, canvas = docu
           const res = {
             shipped: run({}), noGrain: run({ grain: false }), noFlicker: run({ flicker: false }),
             noSetBoil: run({ setBoil: false }), noBoil: run({ boil: false }),
-            set: run({ grain: false, hold: true }),   // the puppets held still: what's left is the set's own motion
+            set: run({ grain: false, hold: true }),   // the puppets and tick() held: what's left is the set shimmering
           };
           world.setFlicker(true); lens.set({ grain: lensOpts.grain });
           return res;
