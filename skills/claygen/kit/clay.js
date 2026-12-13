@@ -2,6 +2,7 @@
 //
 //   clay(colour, opts)   matte, waxy plasticine with finger marks, prints and the stop-motion "boil"
 //   bead(colour)         glossy eyes and buttons
+//   clear(colour, kind)  glass or water: clear, slightly shiny, faintly tinted (a tank, a pane, a puddle)
 //   boil(frame)          shift every clay surface a little: call on each new stop-motion frame
 //   clayShadow(mesh)     a mesh made in code casts a shadow that boils with it
 //   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay; a model with no moves doesn't boil
@@ -185,6 +186,10 @@ export const LIGHTS = {
   golden: [0xffb46e, 3.0, [4.2, 1.8, 1.6], 0xb9c8ff, 0xc98c60, 0.9, 0xffd29a, 1.4, 1.0],
   overcast: [0xf2f2f0, 1.4, [-1.0, 5.0, 1.5], 0xf4f4f2, 0xc9c2b8, 1.8, 0xffffff, 0.4, 1.05],
   night: [0xa8c4ff, 1.1, [3.0, 4.0, -1.5], 0x3a4a78, 0x2a2230, 0.7, 0x9fb8ff, 1.6, 1.1],
+  // Interiors, for scenes: a lamp-and-fire evening, a bright morning by a window, a grey rainy afternoon.
+  'cozy-night': [0xffb46e, 1.5, [4.2, 1.8, 1.6], 0xb9c8ff, 0xc98c60, 0.75, 0xffd29a, 1.4, 1.0],
+  'morning-kitchen': [0xfff0d8, 2.6, [-3.6, 2.8, 2.2], 0xeef4ff, 0xe8d2b4, 1.25, 0xfff4e4, 0.7, 1.05],
+  'rainy-day': [0xdfe6ee, 1.3, [-1.5, 4.5, 2.0], 0xe4ebf2, 0xb8b4ac, 1.6, 0xcfd8e4, 0.5, 1.08],
 };
 
 // Builds the backdrop and lights into scene. size is the width of the usable floor (world units).
@@ -196,7 +201,7 @@ export function claySet(scene, setOpts = {}) {
   const geom = sweep ? sweepGeometry(W, D, R, Hh, 48, back ?? size * 0.45) : new THREE.PlaneGeometry(W, D * 2, 1, 1).rotateX(-Math.PI / 2);
   // A pool of light on the backdrop behind the subject, falling off to the edges, as a studio lamp throws on
   // a paper sweep. It keeps the eye on the set and stops the background reading as flat colour.
-  const pool = Math.max(0, Math.min(1, light === 'night' ? 0.6 : 1)) * (setOpts.pool ?? 1);
+  const pool = Math.max(0, Math.min(1, light === 'night' || light === 'cozy-night' ? 0.6 : 1)) * (setOpts.pool ?? 1);
   const pos = geom.attributes.position, col = new Float32Array(pos.count * 3), b0 = back ?? size * 0.45;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
@@ -409,6 +414,7 @@ export function applyClay(root, opts = {}) {
       const cg = m.userData?.claygen || {};
       let n;
       if (cg.kind === 'bead') n = bead(m.color.clone(), { gloss: cg.gloss ?? 1 });
+      else if (cg.glass || cg.water) n = clear(m.color.clone(), cg.glass ? 'glass' : 'water');
       else {
         const { kind, colour, glow, glowStrength, ...settings } = cg;
         const boilAmount = (settings.boil ?? 0.004) * (still ? STILL_BOIL : 1);
@@ -427,7 +433,22 @@ export function applyClay(root, opts = {}) {
       n.name = m.name; n.userData.claygen = cg; made.set(key, n); return n;
     });
     o.material = Array.isArray(o.material) ? out : out[0];
+    // Glass and water: drawn after the clay (water first, then the glass in front of it), casting no shadow.
+    const see = out.map((m) => m.userData?.clear).find(Boolean);
+    if (see) { o.castShadow = false; o.renderOrder = see === 'glass' ? 2 : 1; }
     clayShadow(o);
   });
   return root;
+}
+
+// Glass or water, as on a real set: clear glass or resin, slightly shiny, with a faint tint of its colour.
+// Not clay: no finger marks and no boil, and it never hides what's inside it.
+export function clear(color, kind = 'glass') {
+  const glass = kind === 'glass';
+  const m = new THREE.MeshPhysicalMaterial({
+    color, metalness: 0, roughness: glass ? 0.05 : 0.15, clearcoat: glass ? 1 : 0.3, clearcoatRoughness: 0.05,
+    transparent: true, opacity: glass ? 0.18 : 0.35, depthWrite: false, side: THREE.DoubleSide,
+  });
+  m.userData.clear = kind;
+  return m;
 }

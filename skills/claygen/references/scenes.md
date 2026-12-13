@@ -73,8 +73,9 @@ export function tick({ t, frame, loop, models, set, random, flicker, snow }) {}
 | `height` | its height here in meters (default: the height it was made at); `scale` multiplies it |
 | `at` | `[x, z]` standing on the floor, or `[x, y, z]`; with `on`, relative to what it stands on |
 | `turn` | turned about the vertical, in radians |
-| `on` | stand on that model: on its surface straight below, measured, not guessed |
-| `in` | inside that model (a fish in a tank), with `at` in that model's own units (about 1 tall) |
+| `on` | stand on that model: on its surface straight below, measured, not guessed. `'dresser.Shelf'` stands on that model's attach point (or a part's pivot) and hangs from it, so a cup in a hand moves with the hand; `at` then offsets it in that model's own units |
+| `in` | inside that model, with `at` in that model's own units (about 1 tall). `'tank.water'` puts it in that model's volume: its middle at the volume's middle if it floats (a fish), else on the volume's floor |
+| `beside` | `[id, 'left', 'right', 'front' or 'behind', gap]`: next to that model by their bounds (left and right as you look at the scene), at the same level, centred on it; the gap defaults to 0.02 m |
 | `against` | `'back'`: its back against the back wall |
 | `clip`, `offset` | the clip it plays, looping, and how many seconds into it it starts (stagger puppets). A .glb from another tool's clips are taken as loops |
 | `still` | part of the set even if it plays a clip: it doesn't boil (a fish tank's water, a clock) |
@@ -90,7 +91,7 @@ Models standing on the floor stand on whatever the room put there (the rug, the 
 | Field | Meaning |
 |---|---|
 | `room` | a room in clay, with a back wall and two side walls: `back` (z of the back wall, default -1), `width` and `depth` (default: big enough that the orbit never sees past the walls), `height`, `floor` (boards in that colour, `false` for none), `wall`, `panelling` (and `panellingHeight`), `rug` (a colour, or `{ colour, size: [w, d], at: [x, z], trim }`), `window` (`true` or `{ at: [x, y], size: [w, h], view: 'night' or 'day', frame }`). Without a room, the set's sweep backdrop |
-| `light` | a preset (`studio`, `morning`, `golden`, `overcast`, `night`) or `{ preset, key, fill, rim, exposure }` |
+| `light` | a preset (`studio`, `morning`, `golden`, `overcast`, `night`; for rooms `cozy-night`, `morning-kitchen`, `rainy-day`) or `{ preset, key, fill, rim, exposure }` |
 | `lens` | `{ blur, band, vignette, grain }`: blur about 1.4, grain 0.015 for a dark room |
 | `camera` | `{ frame: 'heroes' }` (the default) or `'all'`, with `margin` (2: the heroes fill half the width), `dir` (default `[0, 0.24, 1]`, slightly from above); or `{ target, dir, width, height }` by hand. `tallDir` and `tallFov` for phones held upright |
 | `orbit` | `{ yaw, pitch, distance }`: how far a viewer can turn either side (radians), the angle from straight up, and how near and far |
@@ -101,6 +102,8 @@ Models standing on the floor stand on whatever the room put there (the rug, the 
 
 ### build and tick
 
+- `build` and `tick` get `volumes`: `{ 'tank.water': { min, max } }`, each in its model's own units, the
+  same units as `at` for a model placed `in` it (a fish's swim path stays inside the water).
 - `build` runs once. `clay(colour, opts)` makes clay already sized for the scene that doesn't boil;
   `add(object)` puts it in the scene with shadows. `random()` is seeded from the scene's name, so the
   still, the loop and the page agree: never use `Math.random`.

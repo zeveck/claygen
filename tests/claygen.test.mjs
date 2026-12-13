@@ -433,6 +433,11 @@ test('scene plan: checks a scene file and says what is wrong in plain words', ()
   const circle = plan.checkScene({ meta: { name: 'c' }, scene: { models: [{ id: 'a', model: 'ball', on: 'b' }, { id: 'b', model: 'ball', on: 'a' }] } }, have).errors.join();
   assert.match(circle, /in a circle/);
   assert.match(plan.checkScene({ meta: { name: 't' }, scene: { models: [{ model: 'ball', touches: ['nobody'] }] } }, have).errors.join(), /touches 'nobody' isn't one of the scene's models/);
+  const dotted = plan.checkScene({ meta: { name: 't' }, scene: { models: [{ model: 'ball' }, { id: 'x', model: 'blob', in: 'ball.water' }, { id: 'y', model: 'blob', beside: ['ball', 'up'] }, { id: 'z', model: 'blob', on: 'ball.Hand' }] } }, { ...have, ball: { ...have.ball, volumes: { inside: {} }, anchors: ['body'] } }).errors.join('\n');
+  assert.match(dotted, /x: ball has no volume water \(it has inside\)/);
+  assert.match(dotted, /y: beside is \[id, 'left', 'right', 'front' or 'behind', gap in meters\]/);
+  assert.match(dotted, /z: ball has no attach point Hand \(it has body\)/);
+  assert.equal(plan.refOf('fox.glb', new Set(['fox.glb'])).id, 'fox.glb', 'a whole id with a dot wins');
 });
 
 test('scene plan: loops every clip fits evenly, orbit limits, motion per region, seeded random', () => {
@@ -532,6 +537,85 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
   assert.doesNotMatch(warn, /pal2? passes into pal/, 'two that touch on purpose (holding hands)');
   assert.doesNotMatch(warn, /blob passes|passes into blob|blob2|quiet passes|float passes/, 'standing on it is on purpose; apart is apart');
   assert.doesNotMatch(warn, /blob floats/, warn);
+});
+
+test('scenes: glass and water, volumes, attach points and beside (#16)', async () => {
+  const dir = kitDir();
+  const tank = { meta: { name: 'tank' }, build: ({ sd, op, piece, root }) => {
+    const b = root.part('body');
+    b.add(piece(op.carve(0.004, sd.box(0, 0.3, 0, 0.4, 0.3, 0.25, 0.01), sd.box(0, 0.35, 0, 0.35, 0.3, 0.2, 0.01)), 0xcfe8f0, { glass: true, detail: 45, floor: 0 }));
+    b.add(piece(sd.box(0, 0.27, 0, 0.34, 0.2, 0.19, 0.01), 0x6aa0c0, { water: true, detail: 40 }));
+    b.add(piece(sd.box(0, 0.07, 0, 0.34, 0.03, 0.19, 0.01), 0x887766, { detail: 80, floor: 0 }));
+    b.volume('water', [-0.34, 0.1, -0.19, 0.34, 0.47, 0.19]);
+  } };
+  const fish = { meta: { name: 'fish', floats: true }, build: ({ sd, piece, root }) => { root.part('body').add(piece(sd.ellipsoid(0, 0.5, 0, 0.3, 0.15, 0.1), 0xd06040, { detail: 40 })); } };
+  const ball = { meta: { name: 'ball' }, build: ({ sd, op, piece, root }) => { root.part('body').add(piece(op.intersect(sd.sphere(0, 0.5, 0, 0.5), sd.box(0, 0.6, 0, 1, 0.6, 1, 0.001)), 0xcc9966, { detail: 24, floor: 0 })); } };
+  const t = await bake(tank, { height: 0.4 });
+  assert.deepEqual(t.info.warnings, [], 'thin glass is fine at 2 cells');
+  assert.deepEqual(t.info.volumes, { water: { part: 'body', box: [-0.34, 0.1, -0.19, 0.34, 0.47, 0.19] } });
+  const { json } = readGlb(t.glb);
+  const glassMat = json.materials.find((m) => m.extras.claygen.glass), waterMat = json.materials.find((m) => m.extras.claygen.water);
+  assert.equal(glassMat.alphaMode, 'BLEND'); assert.equal(glassMat.pbrMetallicRoughness.baseColorFactor[3], 0.18);
+  assert.equal(waterMat.pbrMetallicRoughness.baseColorFactor[3], 0.35);
+  fs.writeFileSync(path.join(dir, 'tank.glb'), t.glb);
+  fs.writeFileSync(path.join(dir, 'fish.glb'), (await bake(fish, { height: 0.08 })).glb);
+  fs.writeFileSync(path.join(dir, 'ball.glb'), (await bake(ball, { height: 0.2 })).glb);
+  fs.writeFileSync(path.join(dir, 'blob.glb'), (await bake(blob, { height: 0.3 })).glb);
+  fs.writeFileSync(path.join(dir, 'tank.scene.js'), `
+    export const meta = { name: 'tank-test' };
+    export const scene = { light: 'cozy-night', models: [
+      { id: 'tank', model: 'tank' },
+      { id: 'fish', model: 'fish', in: 'tank.water', at: [0.05, 0.1, 0] },
+      { id: 'pebble', model: 'ball', in: 'tank.water', height: 0.05 },
+      { id: 'ball', model: 'ball', beside: ['tank', 'left', 0.03] },
+      { id: 'blob', model: 'blob', beside: ['tank', 'right'] },
+      { id: 'hat', model: 'ball', on: 'blob.HeadTop', height: 0.05 },
+    ] };
+    export const seen = {};
+    export function build({ volumes }) { seen.volumes = volumes; }`);
+  fs.writeFileSync(path.join(dir, 'run.mjs'), `
+    import fs from 'node:fs';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { buildScene } from './kit/scene.js';
+    import { LIGHTS } from './kit/clay.js';
+    import { clayLens } from './kit/lens.js';
+    import * as mod from './tank.scene.js';
+    const load = (n) => new Promise((ok, no) => { const b = fs.readFileSync(n + '.glb'); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', ok, no); });
+    const w = await buildScene({ mod, load });
+    const box = (id) => new THREE.Box3().setFromObject(w.models[id]);
+    const tank = box('tank'), fishC = box('fish').getCenter(new THREE.Vector3());
+    const water = mod.seen.volumes['tank.water'];
+    const host = w.models.tank.children[0].children[0], lo = host.localToWorld(new THREE.Vector3(...water.min)), hi = host.localToWorld(new THREE.Vector3(...water.max));
+    const clear = []; w.models.tank.traverse((o) => { if (o.isMesh && o.material.userData.clear) clear.push({ kind: o.material.userData.clear, transparent: o.material.transparent, shadow: o.castShadow, order: o.renderOrder, depth: !!o.customDepthMaterial, clay: !!o.material.userData.clay }); });
+    const hat = w.models.hat, anchor = w.models.blob.getObjectByName('HeadTop');
+    // lens.track: the focus follows a point (a fake renderer: nothing is drawn).
+    const renderer = { getSize: (v) => v.set(320, 180), getPixelRatio: () => 1, capabilities: { isWebGL2: true }, extensions: { has: () => true }, setRenderTarget() {}, render() {}, clear() {}, getRenderTarget: () => null };
+    const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 100); cam.position.set(0, 0, 5); cam.lookAt(0, 0, 0);
+    const lens = clayLens(renderer, new THREE.Scene(), cam, {}); lens.track(new THREE.Vector3(0, 1, 0)); try { lens.render(0); } catch {}
+    const focus = lens.composer.passes[1].uniforms.uFocus.value;
+    console.log(JSON.stringify({ dbg: { fishC, lo, hi }, rep: w.warnings(), fishIn: fishC.x > lo.x && fishC.x < hi.x && fishC.y > lo.y && fishC.y < hi.y && fishC.z > lo.z && fishC.z < hi.z,
+      pebbleFloor: box('pebble').min.y - lo.y, ballGap: tank.min.x - box('ball').max.x, ballFloor: box('ball').min.y - tank.min.y, blobGap: box('blob').min.x - tank.max.x,
+      hatParent: hat.parent === anchor, hatFeet: box('hat').min.y - anchor.getWorldPosition(new THREE.Vector3()).y, clear, presets: process.env.LIGHT_NAMES.split(',').every((n) => !!LIGHTS[n]), focus }));`);
+  // Every light the help offers exists in the kit.
+  const lightNames = cli(['--help']).stdout.match(/--light <preset>\s+(.*)/)[1].replace(' or ', ', ').split(', ').map((x) => x.trim());
+  const r = spawnSync(process.execPath, ['run.mjs'], { cwd: dir, encoding: 'utf8', env: { ...process.env, LIGHT_NAMES: lightNames.join(',') } });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  assert.ok(o.rep, r.stderr);
+  assert.equal(lightNames.length, 8, lightNames.join());
+  assert.ok(o.fishIn, `the fish is inside the tank's water ${JSON.stringify(o.dbg)}`);
+  assert.ok(Math.abs(o.pebbleFloor) < 0.006, `a model that doesn't float sits on the volume's floor (${o.pebbleFloor})`);
+  assert.ok(Math.abs(o.ballGap - 0.03) < 0.005, `beside, with its gap (${o.ballGap})`);
+  assert.ok(Math.abs(o.ballFloor) < 0.005, 'at the same level');
+  assert.ok(Math.abs(o.blobGap - 0.02) < 0.005, `the default gap (${o.blobGap})`);
+  assert.equal(o.hatParent, true, 'on an attach point: it hangs from it, so it moves with it');
+  assert.ok(Math.abs(o.hatFeet) < 0.005, `its feet on the point (${o.hatFeet})`);
+  assert.deepEqual(o.clear.map((c) => c.kind).sort(), ['glass', 'water']);
+  for (const c of o.clear) { assert.ok(c.transparent && !c.shadow && !c.depth && !c.clay, JSON.stringify(c)); assert.equal(c.order, c.kind === 'glass' ? 2 : 1); }
+  assert.equal(o.presets, true);
+  assert.ok(Math.abs(o.focus - (0.5 + 0.5 * (1 / (5 * Math.tan(Math.PI / 12))))) < 0.02, `lens.track sets the focus (${o.focus})`);
+  assert.doesNotMatch(o.rep.warnings.join('\n'), /passes into|floats|outside/, o.rep.warnings.join('\n'));
 });
 
 test('CLI scene: checks, dry run, the folder, --embed, and never writes over another folder', async () => {

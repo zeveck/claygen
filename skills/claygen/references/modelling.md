@@ -58,6 +58,18 @@ with no head at up to four beads; `{ eye: false }` leaves a bead out (a bauble, 
 A glowing piece (`material: { glow, glowStrength }`): about 0.7 to 0.9 reads as flame, about 1.1 as
 fairy lights; 2 and over blows out to white.
 
+**Glass and water:** `piece(shape, colour, { glass: true })` or `{ water: true }` is clear, like real
+glass or clear resin on a set: slightly shiny, with a faint tint of its colour, never hiding what's
+inside. It gets no clay surface and doesn't darken the pieces near it. Keep glass walls at least 2 cells
+thick at the detail used (thickness × detail ≥ 2, or it comes out with holes; claygen can't check a
+carved wall's thickness for you), and keep its detail low (30 to 45): flat glass at high detail is many
+triangles for nothing. A fish tank is one model: glass walls (a box with a slightly smaller box carved out), water
+inside them, gravel, and a volume for the water.
+
+**Volumes:** `part.volume('water', [x0, y0, z0, x1, y1, z1])` names a space in the model, in model space
+at rest, so a scene can put things in it (`in: 'tank.water'`). Use letters, digits, `-` and `_`. A scene
+can also stand things on any part or attach point (`on: 'dresser.Shelf'`).
+
 `meta.floats: true` says a model is meant to float (a fish, a bird, a hanging ornament, a wreath on a
 wall), so it isn't warned about floating above the floor.
 

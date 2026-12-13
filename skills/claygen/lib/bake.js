@@ -48,7 +48,9 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
   const warnings = [], notes = [];
   // World (model-space, rest, unturned) pivot of each part.
   const pivot = new Map(); for (const p of parts) pivot.set(p, p.at);
-  const clayShapes = parts.flatMap((p) => p.pieces.filter((x) => x.kind === 'clay').map((x) => x.shape));
+  // Glass and water darken nothing near them (they let the light through).
+  const clear = (pc) => !!(pc.opts.glass || pc.opts.water);
+  const clayShapes = parts.flatMap((p) => p.pieces.filter((x) => x.kind === 'clay' && !clear(x)).map((x) => x.shape));
 
   // Sculpt.
   const meshes = new Map(); let triangles = 0;
@@ -60,11 +62,12 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
         const b = pc.shape.box, span = Math.min(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
         const reach = Math.max(0.08, span * 0.28);
         const near = clayShapes.filter((s) => s !== pc.shape && boxes.meet(boxes.pad(s.box, reach), b).every((v, i, a) => i >= 3 || v <= a[i + 3]));
-        const g = sculptPiece(pc.shape, { seed: o.seed ?? 1, lumps: o.lumps ?? 1, dents: o.dents ?? 2, detail, floor: o.floor === undefined ? null : o.floor, ao: o.ao ?? 1, others: near });
+        const g = sculptPiece(pc.shape, { seed: o.seed ?? 1, lumps: clear(pc) ? 0 : o.lumps ?? 1, dents: clear(pc) ? 0 : o.dents ?? 2, detail, floor: o.floor === undefined ? null : o.floor, ao: clear(pc) ? 0 : o.ao ?? 1, others: clear(pc) ? [] : near });
         if (g.clipped) warnings.push(`${p.name}: a piece was cut off at the edge of its sculpting box`);
-        if (span / g.cell < 4) warnings.push(`${p.name}: ${pieceName(pc)} is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
+        // Glass is thin by design: it needs only 2 cells across (fewer leaves holes).
+        if (span / g.cell < (clear(pc) ? 2 : 4)) warnings.push(`${p.name}: ${pieceName(pc)} is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
         if (!g.positions.length) { warnings.push(`${p.name}: a piece came out empty`); continue; }
-        list.push({ g, material: { kind: 'clay', colour: pc.colour, ...CLAY_DEFAULTS, ...(o.material || {}) } });
+        list.push({ g, material: clear(pc) ? { kind: 'clay', colour: pc.colour, [o.glass ? 'glass' : 'water']: true } : { kind: 'clay', colour: pc.colour, ...CLAY_DEFAULTS, ...(o.material || {}) } });
       } else {
         const g = sphere(pc.radius);
         for (let i = 0; i < g.positions.length; i += 3) { g.positions[i] += pc.at[0]; g.positions[i + 1] += pc.at[1]; g.positions[i + 2] += pc.at[2]; }
@@ -123,7 +126,9 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     const c = hexToLinear(m.colour);
     const mat = m.kind === 'bead'
       ? { name: 'bead', pbrMetallicRoughness: { baseColorFactor: [...c, 1], metallicFactor: 0, roughnessFactor: 0.1 }, extras: { claygen: m } }
-      : { name: 'clay', pbrMetallicRoughness: { baseColorFactor: [...c, 1], metallicFactor: 0, roughnessFactor: 0.75 }, extras: { claygen: m } };
+      : m.glass || m.water
+        ? { name: m.glass ? 'glass' : 'water', alphaMode: 'BLEND', doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [...c, m.glass ? 0.18 : 0.35], metallicFactor: 0, roughnessFactor: m.glass ? 0.05 : 0.15 }, extras: { claygen: m } }
+        : { name: 'clay', pbrMetallicRoughness: { baseColorFactor: [...c, 1], metallicFactor: 0, roughnessFactor: 0.75 }, extras: { claygen: m } };
     if (m.glow != null) mat.emissiveFactor = hexToLinear(m.glow).map((v) => v * Math.min(1, m.glowStrength ?? 1));
     J.materials.push(mat); matIndex.set(key, J.materials.length - 1); return J.materials.length - 1;
   };
@@ -191,7 +196,12 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
       if (first !== last) warnings.push(`clip ${cname} loops, but ends on ${last} and starts on ${first}: it will jump`);
     }
   }
-  J.scenes[0].extras = { claygen: { height: +(tall * scale).toFixed(4), puppetScale: +scale.toFixed(6), clips: clipInfo.length, ...(meta.floats ? { floats: true } : {}) } };
+  const volumes = {};
+  for (const p of parts) for (const [vn, box] of Object.entries(p.volumes || {})) {
+    if (volumes[vn]) warnings.push(`two volumes are called ${vn}`);
+    volumes[vn] = { part: p.name, box };
+  }
+  J.scenes[0].extras = { claygen: { height: +(tall * scale).toFixed(4), puppetScale: +scale.toFixed(6), clips: clipInfo.length, ...(meta.floats ? { floats: true } : {}), ...(Object.keys(volumes).length ? { volumes } : {}) } };
 
   const info = {
     name,
@@ -201,6 +211,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     parts: parts.map((p) => ({ name: p.name, parent: p.parent ? p.parent.name : null, pivot: p.at.map((v) => +(v * scale).toFixed(4)), pieces: p.pieces.length, ...(p.socket ? { attach: true } : {}) })).filter((p) => p.name !== 'root' || p.pieces > 0),
     poses: Object.keys(poses),
     clips: clipInfo,
+    ...(Object.keys(volumes).length ? { volumes } : {}),
     reference: meta.reference || null,
     look: { light: meta.light || 'studio', backdrop: meta.backdrop ?? null },
     buildSeconds: +((Date.now() - t0) / 1000).toFixed(2),

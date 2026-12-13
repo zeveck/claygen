@@ -83,5 +83,23 @@ export function clayLens(renderer, scene, camera, { focus = 0.45, band = 0.16, b
     composer.setPixelRatio(pr); composer.setSize(size.x, size.y); set({});
   };
   setSize(); // the composer takes its size from rt in device pixels; reset it to CSS pixels x pixel ratio
-  return { composer, set, setSize, render(frame = 0) { f.uniforms.uSeed.value = (frame % 101) * 0.731; composer.render(); } };
+  // track(target): keep the sharp band on an object (the middle of its bounds) or a world point as the camera
+  // moves; track(null) stops. Each render then sets the focus from where it is on screen.
+  let tracked = null;
+  const p = new THREE.Vector3();
+  const track = (target) => {
+    if (!target) { tracked = null; return; }
+    if (target.isObject3D) {
+      target.updateWorldMatrix(true, true);
+      const c = new THREE.Box3().setFromObject(target).getCenter(new THREE.Vector3());
+      tracked = { object: target, local: target.worldToLocal(c) };
+    } else tracked = { point: target.isVector3 ? target : new THREE.Vector3(...target) };
+  };
+  const follow = () => {
+    if (!tracked) return;
+    if (tracked.object) p.copy(tracked.local).applyMatrix4(tracked.object.matrixWorld); else p.copy(tracked.point);
+    camera.updateMatrixWorld(); p.project(camera);
+    set({ focus: Math.min(0.9, Math.max(0.1, (p.y + 1) / 2)) });
+  };
+  return { composer, set, setSize, track, render(frame = 0) { follow(); f.uniforms.uSeed.value = (frame % 101) * 0.731; composer.render(); } };
 }

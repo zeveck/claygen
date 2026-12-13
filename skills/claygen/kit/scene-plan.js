@@ -22,6 +22,21 @@ export function seeded(text) {
   };
 }
 
+// A reference to another model: 'tank', or 'tank.water' (a volume in it) or 'dresser.Shelf' (an anchor on
+// it). A whole id wins (a model called 'fox.glb'), then the part before the last dot.
+// Returns { id, sub } (sub: the volume or anchor, or null), or null when nothing matches.
+export function refOf(value, ids) {
+  if (value == null) return null;
+  const v = String(value);
+  if (ids.has(v)) return { id: v, sub: null };
+  const i = v.lastIndexOf('.');
+  if (i > 0 && ids.has(v.slice(0, i))) return { id: v.slice(0, i), sub: v.slice(i + 1) };
+  return null;
+}
+// What a model is placed by: the model it's on, in or beside.
+export const hostOf = (s, ids) => refOf(s.on ?? s.in ?? (Array.isArray(s.beside) ? s.beside[0] : null), ids);
+export const SIDES = ['left', 'right', 'front', 'behind'];
+
 const isVec = (v, n) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
 const positive = (v) => typeof v === 'number' && v > 0 && Number.isFinite(v);
 
@@ -45,7 +60,9 @@ export function checkScene(mod, have = {}) {
     for (const k of ['height', 'scale']) if (m[k] != null && !positive(m[k])) errors.push(`${id}: ${k} must be a positive number.`);
     if (m.at != null && !isVec(m.at, 3) && !isVec(m.at, 2)) errors.push(`${id}: at is [x, y, z], or [x, z] standing on the floor or on what it's on.`);
     if (m.turn != null && !(typeof m.turn === 'number' && Number.isFinite(m.turn))) errors.push(`${id}: turn is an angle in radians.`);
-    if (m.on != null && m.in != null) errors.push(`${id}: give on or in, not both.`);
+    if ([m.on, m.in, m.beside].filter((x) => x != null).length > 1) errors.push(`${id}: give one of on, in or beside.`);
+    if (m.beside != null && !(Array.isArray(m.beside) && typeof m.beside[0] === 'string' && SIDES.includes(m.beside[1]) && (m.beside[2] == null || (typeof m.beside[2] === 'number' && m.beside[2] >= 0))))
+      errors.push(`${id}: beside is [id, 'left', 'right', 'front' or 'behind', gap in meters].`);
     if (m.against != null && m.against !== 'back') errors.push(`${id}: against can only be 'back' (the back wall).`);
     if (m.touches != null && !(Array.isArray(m.touches) && m.touches.every((t) => typeof t === 'string'))) errors.push(`${id}: touches is a list of the models it touches on purpose, by id.`);
     const info = have[m.model];
@@ -56,7 +73,18 @@ export function checkScene(mod, have = {}) {
     }
     specs.push({ ...m, id, offset: m.offset ?? 0, scale: m.scale ?? 1 });
   });
-  for (const s of specs) for (const k of ['on', 'in']) if (s[k] != null && !ids.has(s[k])) errors.push(`${s.id}: ${k} '${s[k]}' isn't one of the scene's models.`);
+  const byId = new Map(specs.map((s) => [s.id, s]));
+  for (const s of specs) for (const k of ['on', 'in', 'beside']) {
+    const v = k === 'beside' ? (Array.isArray(s.beside) ? s.beside[0] : null) : s[k];
+    if (v == null) continue;
+    const r = refOf(v, ids);
+    if (!r) { errors.push(`${s.id}: ${k} '${v}' isn't one of the scene's models.`); continue; }
+    if (r.sub && k === 'beside') errors.push(`${s.id}: beside names a model, not a part of one ('${v}').`);
+    const info = have[byId.get(r.id).model];
+    if (r.sub && k === 'in' && info && info.volumes && !info.volumes[r.sub]) errors.push(`${s.id}: ${byId.get(r.id).model} has no volume ${r.sub}${Object.keys(info.volumes).length ? ` (it has ${Object.keys(info.volumes).join(', ')})` : ''}.`);
+    if (r.sub && k === 'in' && info && !info.volumes) errors.push(`${s.id}: ${byId.get(r.id).model} has no volumes (give it one with part.volume('${r.sub}', box)).`);
+    if (r.sub && k === 'on' && info && info.anchors && !info.anchors.includes(r.sub)) errors.push(`${s.id}: ${byId.get(r.id).model} has no attach point ${r.sub}${info.anchors.length ? ` (it has ${info.anchors.join(', ')})` : ''}.`);
+  }
   for (const s of specs) for (const t of Array.isArray(s.touches) ? s.touches : []) if (!ids.has(t)) errors.push(`${s.id}: touches '${t}' isn't one of the scene's models.`);
   if (!errors.length) { try { placementOrder(specs); } catch (e) { errors.push(e.message); } }
   const cam = scene.camera || {};
@@ -68,15 +96,15 @@ export function checkScene(mod, have = {}) {
   return { errors, specs };
 }
 
-// The order to place models in: a model goes after the one it stands on or sits in.
+// The order to place models in: a model goes after the one it stands on, sits in or stands beside.
 export function placementOrder(specs) {
-  const byId = new Map(specs.map((s) => [s.id, s])), out = [], state = new Map();
+  const byId = new Map(specs.map((s) => [s.id, s])), ids = new Set(byId.keys()), out = [], state = new Map();
   const visit = (s, path) => {
     if (state.get(s.id) === 2) return;
-    if (state.get(s.id) === 1) throw new Error(`These models stand on or sit in each other in a circle: ${[...path, s.id].join(' → ')}.`);
+    if (state.get(s.id) === 1) throw new Error(`These models stand on, sit in or stand beside each other in a circle: ${[...path, s.id].join(' → ')}.`);
     state.set(s.id, 1);
-    const dep = s.on ?? s.in;
-    if (dep != null && byId.has(dep)) visit(byId.get(dep), [...path, s.id]);
+    const dep = hostOf(s, ids);
+    if (dep) visit(byId.get(dep.id), [...path, s.id]);
     state.set(s.id, 2); out.push(s);
   };
   for (const s of specs) visit(s, []);

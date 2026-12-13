@@ -41,7 +41,7 @@ Options
   --still <frame>     render: one frame (default 0)
   --loop              render: every frame of --clip as an animated WebP (needs ffmpeg)
   --size <s>          render: small, sd, wide, hd, square or WxH (default small; scene: wide)
-  --light <preset>    studio, morning, golden, overcast or night
+  --light <preset>    studio, morning, golden, overcast, night, cozy-night, morning-kitchen or rainy-day
   --turn <radians>    render: turn the model (default -0.45, three-quarter)
   --out <file>        render: where to write (default <folder>/renders/...); scene: the folder
                       (default scenes/<name>)
@@ -346,7 +346,7 @@ async function cmdScene(opts) {
     if (!fs.existsSync(glb)) continue;
     const j = readJson(path.join(dir, "claygen.json"));
     sources[m.model] = glb;
-    have[m.model] = j ? { height: j.height, clips: j.clips || [] } : null;
+    have[m.model] = j ? { height: j.height, clips: j.clips || [], volumes: j.volumes || null, anchors: (j.parts || []).map((p) => p.name) } : null;
   }
   const check = checkScene(mod, have);
   errors.push(...check.errors);

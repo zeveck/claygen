@@ -1,5 +1,21 @@
 # Changelog
 
+## v2026.12.13.9
+
+The rest of #14's lessons for scenes (#16):
+
+- `beside: [id, 'left' | 'right' | 'front' | 'behind', gap]` places a model next to another by their bounds.
+- Glass and water: `piece(shape, colour, { glass: true })` or `{ water: true }` is clear like real glass or
+  clear resin on a set, slightly shiny and faintly tinted, so a fish tank is one model.
+- Volumes and attach points: `part.volume('water', box)` names a space in a model; a scene puts things in it
+  (`in: 'tank.water'`, a fish in the middle, a pebble on the floor) or on an attach point
+  (`on: 'dresser.Shelf'`, hanging from it so it moves with it). `build` and `tick` get the volumes, for a
+  fish's swim path.
+- `lens.track(object or point)` keeps the lens's sharp band on a character as the camera moves.
+- Light presets for interiors: `cozy-night`, `morning-kitchen` and `rainy-day`.
+- The floating check looks across a model's footprint, so a gap between floorboards no longer makes a
+  model look like it floats.
+
 ## v2026.12.13.8
 
 - Drawing efficiently, for every page and game using the kit (#18). runtime.md's new section, with what a

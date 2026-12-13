@@ -13,7 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { applyClay, clay, clayUnit, clayShadow, claySet, setupRenderer, seekClip, boil, frame as fit, flicker } from './clay.js';
 import { clayLens } from './lens.js';
-import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats } from './scene-plan.js';
+import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats, refOf, hostOf } from './scene-plan.js';
 
 const FPS = 12;
 
@@ -26,6 +26,8 @@ export function modelInfo(gltf) {
     // Clips from other tools don't say whether they loop: take them as loops, as most are (idle, walk).
     clips: gltf.animations.map((c) => ({ name: c.name, frames: c.userData?.frames ?? Math.round(c.duration * FPS), loop: cg ? !!c.userData?.loop : true })),
     floats: !!cg?.floats, claygen: !!cg,
+    volumes: cg?.volumes || null,
+    anchors: (() => { const n = []; gltf.scene.traverse((o) => { if (o.name) n.push(o.name); }); return n; })(),
   };
 }
 
@@ -132,7 +134,9 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
   const R = S.room || null;
   const back = R ? (R.back ?? -1) : (S.set?.back != null ? -S.set.back : -1);
   const roomFace = R ? back + (R.panelling != null ? 0.025 : 0) : back;
-  const placed = new Map(), used = new Set();
+  const placed = new Map(), used = new Set(), ids = new Set(specs.map((s) => s.id));
+  // A model in another, or on one of its attach points, hangs from it and moves with it.
+  const attached = (s) => s.in != null || refOf(s.on, ids)?.sub != null;
   const boxOf = (o) => { o.updateWorldMatrix(true, true); return new THREE.Box3().setFromObject(o); };
 
   // Place each model: sized to its height, turned, then put on, in or against what it names.
@@ -143,27 +147,64 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
     const k = ((s.height ?? info.height) / info.height) * s.scale;
     w.rotation.y = s.turn ?? 0;
     const at = s.at ?? [0, 0, 0], xyz = at.length === 3;
-    if (s.in != null) {
-      // Inside another model, in that model's own units (its root node carries its sculpting scale).
-      const host = placed.get(s.in).inst, node = host.children[0] || host;
-      node.add(w); node.updateWorldMatrix(true, false);
-      const hs = new THREE.Vector3(); node.getWorldScale(hs);
-      w.scale.setScalar(k / hs.x);
+    const inRef = refOf(s.in, ids), onRef = refOf(s.on, ids);
+    const rootNode = (p) => p.inst.children[0] || p.inst;
+    const setScaleUnder = (parent) => { parent.updateWorldMatrix(true, false); const v = new THREE.Vector3(); parent.getWorldScale(v); w.scale.setScalar(k / v.x); };
+    if (inRef) {
+      // Inside another model, in that model's own units (its root node carries its sculpting scale). In a
+      // volume ('tank.water'): at the volume's centre, or on its floor for a model that doesn't float.
+      const host = placed.get(inRef.id), node = rootNode(host);
+      node.add(w); setScaleUnder(node);
+      let base = [0, 0, 0];
+      if (inRef.sub) {
+        const vol = host.info.volumes?.[inRef.sub];
+        if (!vol) throw new Error(`${s.id}: ${host.spec.model} has no volume ${inRef.sub}.`);
+        const b = vol.box, floats = s.floats || info.floats;
+        base = [(b[0] + b[3]) / 2, floats ? (b[1] + b[4]) / 2 : b[1], (b[2] + b[5]) / 2];
+      }
+      w.position.set(base[0] + at[0], base[1] + (xyz ? at[1] : 0), base[2] + (xyz ? at[2] : at[1]));
+      if (inRef.sub) {
+        // A model that doesn't float: its lowest point on the volume's floor. One that floats (a fish): its
+        // middle at the volume's middle (a floating model's origin is the floor below it, not its middle).
+        const floats = s.floats || info.floats, ob = boxOf(w), ns = new THREE.Vector3();
+        const want = node.localToWorld(new THREE.Vector3(0, base[1] + (xyz ? at[1] : 0), 0)).y;
+        node.getWorldScale(ns); w.position.y += (want - (floats ? (ob.min.y + ob.max.y) / 2 : ob.min.y)) / ns.y;
+      }
+    } else if (onRef && onRef.sub) {
+      // On an attach point ('dresser.Shelf', a hand): parented to it, so it moves with it; feet on the point.
+      const host = placed.get(onRef.id);
+      const anchor = host.inst.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(onRef.sub)) || host.inst.getObjectByName(onRef.sub);
+      if (!anchor) throw new Error(`${s.id}: ${host.spec.model} has no attach point ${onRef.sub}.`);
+      anchor.add(w); setScaleUnder(anchor);
       w.position.set(at[0], xyz ? at[1] : 0, xyz ? at[2] : at[1]);
+      w.updateWorldMatrix(true, true);
+      const ob = boxOf(w), ap = anchor.getWorldPosition(new THREE.Vector3());
+      const lift = new THREE.Vector3(0, ap.y - ob.min.y, 0), wsc = new THREE.Vector3(); anchor.getWorldScale(wsc);
+      w.position.y += lift.y / wsc.y;
     } else {
       world.add(w); w.scale.setScalar(k);
-      let x = xyz ? at[0] : at[0], z = xyz ? at[2] : at[1], y = xyz ? at[1] : 0;
-      if (s.on != null) {
+      let x = at[0], z = xyz ? at[2] : at[1], y = xyz ? at[1] : 0;
+      let level = null;
+      if (onRef) {
         // Stand on the model below: its surface straight under this one's spot (or its top).
-        const base = placed.get(s.on).wrapper, bb = boxOf(base), c = bb.getCenter(new THREE.Vector3());
+        const base = placed.get(onRef.id).wrapper, bb = boxOf(base), c = bb.getCenter(new THREE.Vector3());
         x += c.x; z += c.z;
         const hit = new THREE.Raycaster(new THREE.Vector3(x, bb.max.y + 1, z), new THREE.Vector3(0, -1, 0)).intersectObject(base, true)[0];
         y = (hit ? hit.point.y : bb.max.y) + (xyz ? at[1] : 0);
+        level = y;
       }
-      w.position.set(x, 0, z);
-      const own = boxOf(w);
-      if (!xyz || s.on != null) w.position.y = y - own.min.y;
-      else w.position.y = y;
+      w.position.set(0, 0, 0);
+      const ob = boxOf(w);
+      if (Array.isArray(s.beside)) {
+        // Beside another model, by their bounds, with a gap; standing at the same level as it, centred on it.
+        const bb = boxOf(placed.get(refOf(s.beside[0], ids).id).wrapper), gap = s.beside[2] ?? 0.02;
+        const cx = (bb.min.x + bb.max.x) / 2 - (ob.min.x + ob.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2 - (ob.min.z + ob.max.z) / 2;
+        const side = s.beside[1];
+        x += side === 'left' ? bb.min.x - gap - ob.max.x : side === 'right' ? bb.max.x + gap - ob.min.x : cx;
+        z += side === 'front' ? bb.max.z + gap - ob.min.z : side === 'behind' ? bb.min.z - gap - ob.max.z : cz;
+        level = bb.min.y + (xyz ? at[1] : 0);
+      }
+      w.position.set(x, level != null ? level - ob.min.y : xyz ? y : y - ob.min.y, z);
       if (s.against === 'back') { const b2 = boxOf(w); w.position.z += roomFace + 0.004 - b2.min.z; }
     }
     placed.set(s.id, { spec: s, wrapper: w, inst, gltf, info });
@@ -182,8 +223,8 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
 
   // The framed shot: the heroes (or everything) with room around them, slightly from above.
   const cam = S.camera || {};
-  const heroes = all.filter((p) => p.spec.hero && p.spec.in == null);
-  const framed = (cam.frame === 'all' || !heroes.length) ? all.filter((p) => p.spec.in == null) : heroes;
+  const heroes = all.filter((p) => p.spec.hero && !attached(p.spec));
+  const framed = (cam.frame === 'all' || !heroes.length) ? all.filter((p) => !attached(p.spec)) : heroes;
   const hb = new THREE.Box3(); for (const p of framed) hb.union(boxOf(p.wrapper));
   const hs = hb.getSize(new THREE.Vector3()), hc = hb.getCenter(new THREE.Vector3());
   const margin = cam.margin ?? 2;
@@ -219,10 +260,11 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
     room.group.updateMatrixWorld(true);
     const lift = new Map();
     for (const s of placementOrder(specs)) {
-      if (s.in != null) continue;
+      if (attached(s)) continue;
       const p = placed.get(s.id);
-      let dy = s.on != null ? lift.get(s.on) || 0 : 0;
-      if (s.on == null && !(s.at && s.at.length === 3)) {
+      const h = hostOf(s, ids);
+      let dy = h ? lift.get(h.id) || 0 : 0;
+      if (!h && !(s.at && s.at.length === 3)) {
         const b = boxOf(p.wrapper), hit = new THREE.Raycaster(new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + 1, (b.min.z + b.max.z) / 2), new THREE.Vector3(0, -1, 0)).intersectObject(room.group, true).find((i) => i.point.y < b.min.y + 0.05);
         if (hit && hit.point.y > b.min.y) dy = hit.point.y - b.min.y;
       }
@@ -249,8 +291,11 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
 
   // Code-built scenery: the scene file's build().
   const models = Object.fromEntries(all.map((p) => [p.spec.id, p.wrapper]));
+  // Each model's volumes, for things placed in them (a fish's swim path), in that model's own units.
+  const volumes = {};
+  for (const p of all) for (const [n, v] of Object.entries(p.info.volumes || {})) volumes[`${p.spec.id}.${n}`] = { min: v.box.slice(0, 3), max: v.box.slice(3), part: v.part };
   const add = (...objs) => { for (const o of objs) { o.traverse((m) => { if (m.isMesh && !m.material?.transparent) { m.castShadow = m.receiveShadow = true; clayShadow(m); } }); world.add(o); } };
-  const built = mod.build ? (await mod.build({ THREE, clay: sceneClay, add, models, set, room, random, unit, scene })) || {} : {};
+  const built = mod.build ? (await mod.build({ THREE, clay: sceneClay, add, models, volumes, set, room, random, unit, scene })) || {} : {};
 
   // Clips: one mixer per animated model, seeked on twos.
   const actors = [];
@@ -292,7 +337,7 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
       if (setBoil != null) for (const m of setMats) m.userData.clay.uClaySeed.value = setBoil % 997;
       // ±6%: within a short loop a light has to drift faster to come round again, so it moves less.
       for (const g of glows) g.light.intensity = g.base * (g.flicker ? flick(f, { seed: g.seed, amount: 0.06 }) : 1);
-      if (mod.tick) mod.tick({ t: hf / FPS, frame: hf, loop: frames / FPS, frames, models, set, room, random: seeded(`${meta.name}:${hf}`), flicker: flick, unit, THREE, ...built });
+      if (mod.tick) mod.tick({ t: hf / FPS, frame: hf, loop: frames / FPS, frames, models, volumes, set, room, random: seeded(`${meta.name}:${hf}`), flicker: flick, unit, THREE, ...built });
       return f;
     },
     // What to look at again: models floating or sunk, out of the shot, too many triangles, puppets with
@@ -303,14 +348,24 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
       const c = camera.clone(); out.frameShot(c, aspect);
       for (const p of all) {
         const s = p.spec, b = boxOf(p.wrapper), h = b.max.y - b.min.y;
-        if (s.in == null && !s.floats && !p.info.floats) {
-          const ray = new THREE.Raycaster(new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y + 0.001, (b.min.z + b.max.z) / 2), new THREE.Vector3(0, -1, 0));
-          const hit = ray.intersectObject(scene, true).find((i) => i.object.isMesh && !below(i.object, p.wrapper) && shown(i.object));
-          const under = hit ? hit.point.y : 0, gap = b.min.y - under, tol = 0.003 + 0.02 * h;
+        if (!attached(s) && !s.floats && !p.info.floats) {
+          // Floating: five rays down across its footprint, taking the highest surface at or below its feet
+          // (one ray alone can fall through a gap between floorboards). Sinking: the centre ray only, so a cat
+          // under a table isn't taken for the floor.
+          const tol = 0.003 + 0.02 * h, cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2, dx = (b.max.x - b.min.x) / 4, dz = (b.max.z - b.min.z) / 4;
+          let support = -Infinity, centre = null;
+          [[0, 0], [dx, 0], [-dx, 0], [0, dz], [0, -dz]].forEach(([ox, oz], k) => {
+            const ray = new THREE.Raycaster(new THREE.Vector3(cx + ox, b.max.y + 0.001, cz + oz), new THREE.Vector3(0, -1, 0));
+            const hits = ray.intersectObject(scene, true).filter((i) => i.object.isMesh && !below(i.object, p.wrapper) && shown(i.object));
+            if (k === 0) centre = hits[0] ? hits[0].point.y : 0;
+            const low = hits.find((i) => i.point.y <= b.min.y + tol);
+            if (low) support = Math.max(support, low.point.y);
+          });
+          const gap = b.min.y - (support === -Infinity ? 0 : support), sunk = centre - b.min.y;
           if (gap > tol) warn.push(`${s.id} floats ${gap.toFixed(3)} above what's under it (if it's meant to, say floats: true)`);
-          else if (gap < -tol * 2) warn.push(`${s.id} sinks ${(-gap).toFixed(3)} into what's under it`);
+          else if (sunk > tol * 2 && sunk < h * 0.5) warn.push(`${s.id} sinks ${sunk.toFixed(3)} into what's under it`);
         }
-        if (s.in == null) {
+        if (!attached(s)) {
           const pts = [];
           for (let i = 0; i < 8; i++) pts.push(new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(c));
           const inside = (v) => Math.abs(v.x) <= 1.02 && Math.abs(v.y) <= 1.02 && v.z < 1;
@@ -321,11 +376,11 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
         if (!p.info.claygen) notes.push(`${s.id} (${s.model}) isn't a claygen model: it has the clay surface, not sculpted clay`);
       }
       // Models passing into each other by mistake: not ones placed on or in each other on purpose.
-      const free = all.filter((p) => p.spec.in == null);
+      const free = all.filter((p) => !attached(p.spec));
       for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) {
         const a = free[i], b = free[j], sa = a.spec, sb = b.spec;
         // On it, or touching it on purpose (two friends holding hands: touches: ['friend']).
-        if (sa.on === sb.id || sb.on === sa.id || (sa.touches || []).includes(sb.id) || (sb.touches || []).includes(sa.id)) continue;
+        if (refOf(sa.on, ids)?.id === sb.id || refOf(sb.on, ids)?.id === sa.id || (sa.touches || []).includes(sb.id) || (sb.touches || []).includes(sa.id)) continue;
         const ba = boxOf(a.wrapper), bb = boxOf(b.wrapper);
         if (!ba.intersectsBox(bb)) continue;
         const [small, big] = ba.getSize(new THREE.Vector3()).length() < bb.getSize(new THREE.Vector3()).length() ? [a, b] : [b, a];
@@ -376,10 +431,8 @@ export async function startScenePage({ mod, files, seconds = null, canvas = docu
     if (phone) lensOpts.blur = 0;
     const lens = clayLens(renderer, world.scene, camera, lensOpts);
     let shot = world.frameShot(camera, W / H);
-    const p = new THREE.Vector3();
+    lens.track(world.focusPoint);   // the sharp band stays on the heroes as the camera moves
     const draw = (frame, newPose = true) => {
-      p.copy(world.focusPoint).project(camera);
-      lens.set({ focus: Math.min(0.9, Math.max(0.1, (p.y + 1) / 2)) });
       if (newPose) renderer.shadowMap.needsUpdate = true;
       lens.render(frame);
     };

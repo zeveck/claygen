@@ -153,8 +153,15 @@ const lens = clayLens(renderer, scene, camera, { focus: 0.5, band: 0.3, blur: 2 
 lens.render(clock.frame);                      // instead of renderer.render
 ```
 
+Glass and water pieces in a claygen model become clear when `applyClay` runs (`clear(colour, 'glass')`
+or `'water'` makes one in code): drawn after the clay, casting no shadow.
+
+`lens.track(object or point)` keeps the sharp band on a character (the middle of its bounds) or a world
+point as the camera moves: each `render` sets the focus from where it is on screen. `lens.track(null)`
+stops.
+
 `claySet` options: `backdrop`, `size` (the floor's width), `light` (`studio`, `morning`, `golden`,
-`overcast`, `night`), `floor` (a round mat's colour), `shadowSize`. In a game world you'll often
+`overcast`, `night`, and for interiors `cozy-night`, `morning-kitchen`, `rainy-day`), `floor` (a round mat's colour), `shadowSize`. In a game world you'll often
 hide the backdrop (`set.backdrop.visible = false`) and keep the lights.
 
 For gameplay, a strong tilt-shift blur can hide what the player needs to see: keep `blur` low

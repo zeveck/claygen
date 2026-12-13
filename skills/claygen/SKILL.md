@@ -118,7 +118,7 @@ Look at the frames, not the code.
 | `--still <frame>` | `render`: one frame (default 0) |
 | `--loop` | `render`: every frame of `--clip`, as an animated WebP |
 | `--size <s>` | `render`: `small`, `sd`, `wide`, `hd`, `square` or `WxH` (default `small`; `scene`: `wide`) |
-| `--light <preset>` | `studio`, `morning`, `golden`, `overcast` or `night` |
+| `--light <preset>` | `studio`, `morning`, `golden`, `overcast`, `night`, and for interiors `cozy-night`, `morning-kitchen` or `rainy-day` |
 | `--turn <radians>` | `render`: turn the model (default -0.45, three-quarter) |
 | `--out <file>` | `render`: where to write; `scene`: the folder (default `scenes/<name>`) |
 | `--seconds <n>` | `scene`: the loop's length (default: one every clip fits evenly) |

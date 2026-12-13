@@ -8,7 +8,14 @@
 export class Part {
   constructor(name, { at = [0, 0, 0], turn = [0, 0, 0], parent = null } = {}) {
     this.name = name; this.at = at; this.turn = turn; this.parent = parent;
-    this.pieces = []; this.children = []; this.socket = false;
+    this.pieces = []; this.children = []; this.socket = false; this.volumes = {};
+  }
+  // A named space in the model (a tank's water, a box's inside), [x0, y0, z0, x1, y1, z1] in model space at
+  // rest, so a scene can put things in it: in: 'tank.water'. It moves with the whole model, not this part.
+  volume(name, box) {
+    if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error(`volume ${name}: use letters, digits, - and _ (no dots)`);
+    if (!Array.isArray(box) || box.length !== 6 || box.some((v) => typeof v !== 'number')) throw new Error(`volume ${name}: give [x0, y0, z0, x1, y1, z1]`);
+    this.volumes[name] = box; return this;
   }
   add(...pieces) { for (const p of pieces) { if (!p || !p.kind) throw new Error(`${this.name}.add: not a piece`); this.pieces.push(p); } return this; }
   part(name, opts = {}) { const p = new Part(name, { ...opts, parent: this }); this.children.push(p); return p; }
@@ -19,6 +26,8 @@ export class Part {
 
 // A sculpted clay piece. colour: 0xRRGGBB (sRGB). opts: seed, lumps, dents, detail, floor, ao,
 // and material: { detail, prints, scale, boil, shine, tint, wax } for the clay surface in the kit.
+// glass: true or water: true makes it clear, like real glass or clear resin on a set (a tank, a window
+// pane, a puddle), with a faint tint of its colour; it gets no clay surface and darkens nothing near it.
 export const piece = (shape, colour, opts = {}) => ({ kind: 'clay', shape, colour, opts });
 // A glossy bead (an eye, a button, a nose bead): a smooth sphere. opts: gloss, and eye: false for a
 // bead that isn't an eye (a bauble, a berry, a knob), so the eye check leaves it out.
