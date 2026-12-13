@@ -56,7 +56,38 @@ its outline crawls.
   quarter of a puppet's boil made a big tree's outline shimmer against a dark wall, which is why the
   set doesn't boil at all.
 - The boil is in each mesh's own units, so it grows with the mesh: a model scaled up four times boils
-  four times as far. Keep big pieces still.
+  four times as far. Keep big pieces still, or use `unit` (below).
+
+## The same clay at every size
+
+Every claygen model is sculpted about 1 unit tall, so its finger marks, prints and boil are sized to
+that, and they scale with the model: beside a 14 cm gecko, a 1.3 m tree has fingerprints nine times
+as big. When models of very different sizes share a scene, give `applyClay` the scene's clay unit,
+after each model is scaled and placed:
+
+```js
+const unit = 0.15;                          // the world size the surface was made for: the tallest puppet's height
+for (const m of models) { scene.add(m); applyClay(m, { unit }); }
+const rug = new THREE.Mesh(geom, clayUnit(clay(0xa8383a, { boil: 0 }), 1 / unit, unit));   // clay made in code, in meters
+```
+
+Each model then has marks of the same real size, its boil moves the same real distance, and the
+marks are as deep as on its preview sheet. A model shown at two sizes gets its own materials. Without
+`unit`, nothing changes. `claygen scene` does this for every model and piece in a scene.
+
+## Lights, glows and grain
+
+Lights step with the clock like everything else, but a light reaches the whole room, so a change in
+it shows everywhere at once. A fire given a new random strength every frame (±20%) made a whole room's
+back wall pump twelve times a second.
+
+- Change lights and glows slowly and slightly: every 2nd or 3rd frame, about ±10%. The kit's
+  `flicker(frame, { every: 2, amount: 0.1, seed })` gives a multiplier that does:
+  `fire.intensity = 1.8 * flicker(clock.frame, { seed: 1 })`, inside the `clock.tick` branch.
+- A glowing piece's `glowStrength` about 0.7 to 0.9 reads as flame, about 1.1 as fairy lights; 2 or
+  more blows out to white.
+- The lens's grain is redrawn every frame. In a dark or full-screen scene it was the biggest share of
+  the change between frames: use `grain: 0.015` there.
 
 ## Stop-motion time
 

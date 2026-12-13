@@ -6,6 +6,7 @@
 //   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay; a model with no moves doesn't boil
 //   claySet(scene, opts) a sweep backdrop, a miniature-set light rig and soft contact shadows
 //   StopClock            time that moves on twos (12 poses a second)
+//   flicker(frame, opts) a slow, slight, stepped change for lights and glows (a fire, a candle)
 //   seekClip(mixer, a, t) show a clip t seconds after it started; one-shots hold their last pose
 //   frame(camera, ...)   fit a region to any screen shape
 //
@@ -261,6 +262,29 @@ export function seekClip(mixer, action, t) {
   mixer.setTime(t);
 }
 
+// A light that flickers the way a set's practical lights should: it changes on every `every`th
+// stop-motion frame, drifting smoothly within about ±amount, so a fire looks alive without pumping the
+// whole room. A light reaches everything, so a light change shows everywhere at once (#12). Returns a
+// multiplier near 1: light.intensity = base * flicker(clock.frame, { seed: 2 }).
+export function flicker(frame, { every = 2, amount = 0.1, seed = 0 } = {}) {
+  const s = Math.floor(frame / every) + seed * 37.1;
+  const wave = 0.55 * Math.sin(s * 0.83 + seed) + 0.3 * Math.sin(s * 2.11 + seed * 1.7) + 0.15 * Math.sin(s * 5.3 + seed * 2.9);
+  return 1 + amount * wave;
+}
+
+// Put one clay material's surface into a scene's scale. `f` is the mesh's world scale divided by the
+// scene's clay unit (the world scale at which the surface looks as it does on the preview sheet; about
+// the tallest puppet's height). Marks come `f` times as close in the mesh's units, so they're the same
+// real size on every model; the boil goes 1/f as far, so it's the same real distance; and the marks'
+// depth goes with the unit, so their slope (what the light shows) is the same as on the sheet.
+// Code-built clay in world units (a room, a rug) is f = 1 / unit. Returns the material.
+export function clayUnit(material, f, unit) {
+  const u = material.userData.clay;
+  if (!u) return material;
+  u.uClayScale.value *= f; u.uClayBoil.value /= f; u.uClayDetail.value *= unit;
+  return material;
+}
+
 // Squash and stretch that keeps the volume: s < 1 squashes (wider), s > 1 stretches (thinner). Scale about the
 // object's base, so put the object's origin at its feet.
 export function squash(obj, s) { const w = 1 / Math.sqrt(s); obj.scale.set(w, s, w); }
@@ -323,11 +347,15 @@ export { StopClock as Clock };
 export const STILL_BOIL = 0;
 
 export function applyClay(root, opts = {}) {
+  // { unit }: put each model's clay surface into the scene's scale (see clayUnit), so a 1.3 m tree and a
+  // 14 cm gecko have finger marks of the same real size. Call it after the model is scaled and placed.
   // A model with no moves is part of the set. A real set isn't re-touched between frames the way a puppet is,
   // so it doesn't boil. { still: true } says so for any model (one made before claygen counted clips, or a
   // puppet used as set dressing); { still: false } boils it fully; { boil } sets the amount.
   // Each mesh goes by the claygen model it belongs to, so one call can cover a whole scene of them.
-  const { still: stillOpt, ...matOpts } = opts;
+  const { still: stillOpt, unit = null, ...matOpts } = opts;
+  if (unit) root.updateWorldMatrix(true, true);
+  const ws = new THREE.Vector3();
   const stillOf = (o) => {
     if (stillOpt != null) return stillOpt;
     for (let p = o; p; p = p.parent) { const c = p.userData?.claygen; if (c && c.clips != null) return c.clips === 0; }
@@ -338,11 +366,12 @@ export function applyClay(root, opts = {}) {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
     const still = stillOf(o);
+    const f = unit ? (o.getWorldScale(ws), (ws.x + ws.y + ws.z) / 3 / unit) : 1;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     const out = mats.map((m) => {
       // The kit's own clay (claySet's backdrop and mat, clay() pieces made in code) is left as it is.
       if (m.userData?.clay && !m.userData?.claygen) return m;
-      const key = `${m.uuid}:${still}`;
+      const key = `${m.uuid}:${still}:${f.toFixed(5)}`;
       if (made.has(key)) return made.get(key);
       // A material clayed before keeps its claygen settings, so applying clay again rebuilds the same thing.
       const cg = m.userData?.claygen || {};
@@ -352,6 +381,7 @@ export function applyClay(root, opts = {}) {
         const { kind, colour, glow, glowStrength, ...settings } = cg;
         const boilAmount = (settings.boil ?? 0.004) * (still ? STILL_BOIL : 1);
         n = clay(m.color.clone(), { ...settings, boil: boilAmount, ...matOpts, vertexColors: !!o.geometry.attributes.color, side: m.side });
+        if (unit) clayUnit(n, f, unit);
         // A glowing piece (a lamp's gills, embers, a window): claygen's glow, or the GLB's own emissive.
         if (glow != null) { n.emissive.set(glow); n.emissiveIntensity = glowStrength ?? 1; }
         else if (m.emissive && m.emissive.getHex() !== 0) { n.emissive.copy(m.emissive); n.emissiveIntensity = m.emissiveIntensity ?? 1; n.emissiveMap = m.emissiveMap || null; }

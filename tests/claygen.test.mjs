@@ -227,6 +227,58 @@ test('applyClay: puppets boil, a model with no moves (the set) does not (#9)', a
   assert.deepEqual(out.chosen, [0.002], 'an explicit boil wins');
 });
 
+test('applyClay { unit }: the clay surface is the same real size on a small puppet and a big prop', async () => {
+  const dir = kitDir();
+  const ball = { meta: { name: 'ball' }, build: ({ sd, piece, root }) => { root.part('body').add(piece(sd.sphere(0, 0.5, 0, 0.5), 0xcc9966, { detail: 20 })); } };
+  fs.writeFileSync(path.join(dir, 'blob.glb'), (await bake(blob, { height: 0.15 })).glb);
+  fs.writeFileSync(path.join(dir, 'ball.glb'), (await bake(ball, { height: 1.3 })).glb);
+  fs.writeFileSync(path.join(dir, 'unit.mjs'), `
+    import fs from 'node:fs';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { applyClay, clay, clayUnit } from './kit/clay.js';
+    const load = (f) => new Promise((ok, no) => { const b = fs.readFileSync(f); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', ok, no); });
+    const scene = new THREE.Scene();
+    const place = async (f, k) => { const g = await load(f), w = new THREE.Group(); w.add(g.scene); w.scale.setScalar(k); scene.add(w); return w; };
+    const [puppet, tree, tree2] = [await place('blob.glb', 1), await place('ball.glb', 1), await place('ball.glb', 0.5)];
+    const s = (o) => { let m; o.traverse((x) => { if (x.isMesh && !m && x.material.userData.claygen?.kind === 'clay') m = x; }); const v = new THREE.Vector3(); m.getWorldScale(v); return { s: v.x, u: m.material.userData.clay }; };
+    const U = s(puppet).s;
+    for (const w of [puppet, tree, tree2]) applyClay(w, { unit: U });
+    const row = (w) => { const { s: k, u } = s(w); return { s: k, scale: u.uClayScale.value, boil: u.uClayBoil.value, detail: u.uClayDetail.value }; };
+    const code = clayUnit(clay(0x888888, { boil: 0 }), 1 / U, U).userData.clay;
+    console.log(JSON.stringify({ U, puppet: row(puppet), tree: row(tree), tree2: row(tree2), code: { scale: code.uClayScale.value, detail: code.uClayDetail.value },
+      shared: s(tree).u === s(tree2).u }));`);
+  const r = spawnSync(process.execPath, ['unit.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  assert.ok(o.puppet, r.stderr);
+  const close = (a, b, what) => assert.ok(Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b)), `${what}: ${a} vs ${b}`);
+  // Marks per real meter, the boil's real distance and the marks' slope are the same on every model.
+  for (const m of [o.puppet, o.tree, o.tree2]) {
+    close(m.scale / m.s, 4 / o.U, 'marks per meter');
+    close(m.detail * m.scale / m.s, 0.007 * 4, 'slope of the marks, as on the sheet');
+  }
+  close(o.puppet.boil * o.puppet.s, 0.004 * o.U, 'the puppet boils as at its sheet size');
+  assert.equal(o.tree.boil, 0, 'the set still does not boil');
+  assert.equal(o.shared, false, 'one model shown at two sizes gets its own materials');
+  close(o.code.scale, 4 / o.U, 'code-built clay in world units'); close(o.code.detail, 0.007 * o.U, 'its depth');
+});
+
+test('flicker: steps every few frames, stays within its amount, drifts rather than jumps (#12)', () => {
+  const dir = kitDir();
+  fs.writeFileSync(path.join(dir, 'f.mjs'), `import { flicker } from './kit/clay.js';
+    console.log(JSON.stringify([...Array(240).keys()].map((f) => flicker(f, { every: 2, amount: 0.1, seed: 3 }))));`);
+  const r = spawnSync(process.execPath, ['f.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const v = JSON.parse(r.stdout.trim().split('\n').pop() || '[]');
+  assert.equal(v.length, 240, r.stderr);
+  for (let i = 0; i < v.length; i += 2) assert.equal(v[i], v[i + 1], 'it holds for two frames');
+  assert.ok(v.every((x) => Math.abs(x - 1) <= 0.1 + 1e-9), 'within ±10%');
+  assert.ok(Math.max(...v) - Math.min(...v) > 0.1, 'it does change');
+  const steps = v.slice(2).map((x, i) => Math.abs(x - v[i]));
+  assert.ok(Math.max(...steps) < 0.12, `no step jumps across the whole range (${Math.max(...steps).toFixed(3)})`);
+});
+
 test('applyClay: again gives the same clay, a group goes model by model, glass stays clear', async () => {
   const dir = kitDir();
   const ball = { meta: { name: 'ball' }, build: ({ sd, piece, root }) => { root.part('body').add(piece(sd.sphere(0, 0.5, 0, 0.5), 0xcc9966, { detail: 20, material: { shine: 0.9 } })); } };

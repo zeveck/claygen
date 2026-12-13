@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.13
+
+- The clay surface can be the same real size across a scene: `applyClay(model, { unit })`, after a
+  model is placed, gives a 1.3 m tree and a 14 cm gecko finger marks of the same size, boil of the
+  same real distance and marks as deep as on their preview sheets; `clayUnit` does the same for clay
+  made in code. Without `unit` nothing changes.
+- `flicker(frame, { every, amount, seed })` for lights and glows that change slowly and slightly, and
+  runtime.md on lights, glow strengths and a gentler grain for dark scenes (#12).
+
 ## v2026.12.12.6
 
 - Warnings that props which are already right can clear (#11): beads on a tree or a dresser are no
