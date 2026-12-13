@@ -1,5 +1,10 @@
 # Changelog
 
+## v2026.12.13.11
+
+- Clay sprites are lit from nearly overhead, so the contact shadow sits right under the feet and stays
+  inside the frame (it was cut off at the frame's edge by the set's low side light).
+
 ## v2026.12.13.10
 
 - Bending limbs (#2): `part.bend({ bones: 3 })` makes a part curve like a clay puppet's wire armature.
