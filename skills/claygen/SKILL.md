@@ -136,7 +136,7 @@ one browser and always closes it. Keep previews small while iterating.
 assets/claygen/bear/
   bear.glb            stands on y = 0, faces +Z, in meters; a node per part, clips on twos
   claygen.json        what was made: height, size, parts, poses, clips, triangles, warnings
-  preview/sheet.png   four views with the height and a +Z arrow, the reference, a row per clip
+  preview/sheet.png   five views (front, three-quarter, side, back, low) with the height and a +Z arrow, the reference, a row per clip
   source/             a copy of the model file, so it can be made again
   renders/            stills and loops from render
 ```

@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { applyClay, clay, clayUnit, claySet, setupRenderer, seekClip, boil, frame as fit, flicker } from './clay.js';
+import { applyClay, clay, clayUnit, clayShadow, claySet, setupRenderer, seekClip, boil, frame as fit, flicker } from './clay.js';
 import { clayLens } from './lens.js';
 import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats } from './scene-plan.js';
 
@@ -227,7 +227,7 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
 
   // Code-built scenery: the scene file's build().
   const models = Object.fromEntries(all.map((p) => [p.spec.id, p.wrapper]));
-  const add = (...objs) => { for (const o of objs) { o.traverse((m) => { if (m.isMesh && !m.material?.transparent) m.castShadow = m.receiveShadow = true; }); world.add(o); } };
+  const add = (...objs) => { for (const o of objs) { o.traverse((m) => { if (m.isMesh && !m.material?.transparent) { m.castShadow = m.receiveShadow = true; clayShadow(m); } }); world.add(o); } };
   const built = mod.build ? (await mod.build({ THREE, clay: sceneClay, add, models, set, room, random, unit, scene })) || {} : {};
 
   // Clips: one mixer per animated model, seeked on twos.

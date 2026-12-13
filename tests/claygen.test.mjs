@@ -210,11 +210,13 @@ test('applyClay: puppets boil, a model with no moves (the set) does not (#9)', a
     const load = (f) => new Promise((ok, no) => { const b = fs.readFileSync(f); new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', ok, no); });
     const boil = (root) => { const out = new Set(); root.traverse((o) => { if (o.isMesh && o.material.userData.clay) out.add(o.material.userData.clay.uClayBoil.value); }); return [...out]; };
     const fresh = async (f, opts) => { const g = await load(f); applyClay(g.scene, opts); return boil(g.scene); };
+    const shadows = async (f) => { const g = await load(f); applyClay(g.scene); const out = []; g.scene.traverse((o) => { if (o.isMesh && o.material.userData.clay) out.push(!o.customDepthMaterial ? 'none' : o.customDepthMaterial === o.material.userData.clayDepth ? 'same' : 'other'); }); return [...new Set(out)]; };
     console.log(JSON.stringify({
       clips: { blob: (await load('blob.glb')).scene.userData.claygen.clips, ball: (await load('ball.glb')).scene.userData.claygen.clips },
       puppet: await fresh('blob.glb'), set: await fresh('ball.glb'),
       puppetStill: await fresh('blob.glb', { still: true }), setMoving: await fresh('ball.glb', { still: false }),
       chosen: await fresh('ball.glb', { boil: 0.002 }),
+      shadowPuppet: await shadows('blob.glb'), shadowSet: await shadows('ball.glb'),
     }));`);
   const r = spawnSync(process.execPath, ['still.mjs'], { cwd: dir, encoding: 'utf8' });
   fs.rmSync(dir, { recursive: true, force: true });
@@ -225,6 +227,8 @@ test('applyClay: puppets boil, a model with no moves (the set) does not (#9)', a
   assert.deepEqual(out.puppetStill, [0], '{ still: true } stills any model');
   assert.deepEqual(out.setMoving, [0.004], '{ still: false } boils it fully');
   assert.deepEqual(out.chosen, [0.002], 'an explicit boil wins');
+  assert.deepEqual(out.shadowPuppet, ['same'], 'a boiling mesh casts a shadow that boils with it (#5)');
+  assert.deepEqual(out.shadowSet, ['none'], 'a still one needs none');
 });
 
 test('applyClay { unit }: the clay surface is the same real size on a small puppet and a big prop', async () => {
@@ -356,6 +360,14 @@ test('a glowing piece carries its glow into the GLB', async () => {
   const m = readGlb(glb).json.materials[0];
   assert.equal(m.extras.claygen.glow, 0xff8000);
   assert.ok(m.emissiveFactor[0] > 0.4 && m.emissiveFactor[2] === 0);
+});
+
+test('the preview sheet has five views, the fifth low from near the floor (#4)', () => {
+  const sheet = fs.readFileSync(path.join(SKILL, 'viewer/sheet.html'), 'utf8');
+  assert.match(sheet, /const cols = 5 \+ \(ref \? 1 : 0\)/);
+  assert.match(sheet, /grab\(4 \* T, 0, 'low'\)/);
+  assert.match(sheet, /stage\.camera\.position\.y = 0\.05;/, 'the low camera sits just above the floor');
+  for (const f of ['SKILL.md', 'references/concepts.md']) assert.doesNotMatch(fs.readFileSync(path.join(SKILL, f), 'utf8'), /four views/, f);
 });
 
 test('big pieces use 32-bit indices', async () => {

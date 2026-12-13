@@ -5,7 +5,7 @@
 </head><body>
 <canvas id="sheet"></canvas>
 <script type="module">
-// The preview sheet: front, three-quarter, side and back on the set (with the height and a red
+// The preview sheet: front, three-quarter, side, back and a low view from near the floor on the set (with the height and a red
 // arrow on the floor pointing to the front, +Z), the reference picture if there is one, then four
 // frames of each clip. ?glb=/model.glb&ref=/reference.png&clips=a,b&tile=320&light=studio
 import * as THREE from 'three';
@@ -25,7 +25,7 @@ try {
   const wanted = q.get('clips') ? q.get('clips').split(',') : null;
   const clips = gltf.animations.filter((c) => !wanted || wanted.includes(c.name));
   const ref = q.get('ref') ? await new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = q.get('ref'); }) : null;
-  const cols = 4 + (ref ? 1 : 0), rows = 1 + clips.length;
+  const cols = 5 + (ref ? 1 : 0), rows = 1 + clips.length;
   const sheet = document.getElementById('sheet'); sheet.width = cols * T; sheet.height = rows * (T + LABEL);
   const ctx = sheet.getContext('2d'); ctx.fillStyle = '#2a231d'; ctx.fillRect(0, 0, sheet.width, sheet.height);
 
@@ -61,10 +61,17 @@ try {
   const views = [['front', 0], ['three-quarter', -0.65], ['side', -Math.PI / 2], ['back', Math.PI]];
   fitView();
   views.forEach(([name, turn], i) => { holder.rotation.y = turn; arrow.rotation.y = turn; arrow.visible = true; grab(i * T, 0, i === 0 ? `${name}  ${height.toFixed(height < 1 ? 3 : 2)} tall` : name); });
+  // Low: from just above the floor, three-quarter, looking up, so the underside of a cap, a hat's brim
+  // or a chin can be checked. The camera sits just above the floor (5% of the model's height) (the floor would hide it).
+  holder.rotation.y = -0.65; arrow.rotation.y = -0.65;
+  stage.frame({ target: [0, 0.5, 0], dir: [0, 0, 1], width: Math.max(1.1, span * 1.15), height: 1.25 });
+  stage.camera.position.y = 0.05; stage.camera.lookAt(0, 0.5, 0);
+  grab(4 * T, 0, 'low');
+  fitView();
   if (ref) {
     const s = Math.min(T / ref.width, T / ref.height), w = ref.width * s, h = ref.height * s;
-    ctx.drawImage(ref, 4 * T + (T - w) / 2, LABEL + (T - h) / 2, w, h);
-    ctx.fillStyle = '#f3e6d4'; ctx.fillText('reference', 4 * T + 8, 16);
+    ctx.drawImage(ref, 5 * T + (T - w) / 2, LABEL + (T - h) / 2, w, h);
+    ctx.fillStyle = '#f3e6d4'; ctx.fillText('reference', 5 * T + 8, 16);
   }
   const mixer = new THREE.AnimationMixer(gltf.scene);
   holder.rotation.y = -0.45; arrow.visible = false;

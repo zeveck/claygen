@@ -3,6 +3,7 @@
 //   clay(colour, opts)   matte, waxy plasticine with finger marks, prints and the stop-motion "boil"
 //   bead(colour)         glossy eyes and buttons
 //   boil(frame)          shift every clay surface a little: call on each new stop-motion frame
+//   clayShadow(mesh)     a mesh made in code casts a shadow that boils with it
 //   applyClay(root)      turn a loaded GLB (claygen's, or any other) into clay; a model with no moves doesn't boil
 //   claySet(scene, opts) a sweep backdrop, a miniature-set light rig and soft contact shadows
 //   StopClock            time that moves on twos (12 poses a second)
@@ -123,8 +124,32 @@ normal = clayBump(-vViewPosition, normal, clayHeight(vClayPos));`)
 #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'clay2' + (vertexColors ? 'v' : '');
+  // The shadow moves with the boil: a depth material that pushes the surface the same way, sharing the same
+  // boil and seed (claygen#5). applyClay puts it on boiling meshes as mesh.customDepthMaterial; for a mesh
+  // made in code, use clayShadow(mesh).
+  const depth = new THREE.MeshDepthMaterial();   // as three's own shadow depth material
+  depth.userData.clayDepth = true;
+  depth.onBeforeCompile = (s) => {
+    s.uniforms.uClayBoil = u.uClayBoil; s.uniforms.uClaySeed = u.uClaySeed;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>
+uniform float uClayBoil; uniform float uClaySeed;
+${GLSL_NOISE}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+transformed += normal * uClayBoil * clayNoise(position * 9.0 + vec3(uClaySeed * 3.17, uClaySeed * 1.91, uClaySeed * 2.53));`);
+  };
+  depth.customProgramCacheKey = () => 'clayDepth';
+  m.userData.clayDepth = depth;
   allClay.add(new WeakRef(m));
   return m;
+}
+
+// Give a mesh made in code with clay() a shadow that boils with it (nothing to do when it doesn't boil).
+export function clayShadow(mesh) {
+  const m = [].concat(mesh.material).find((x) => x?.userData?.clayDepth);
+  if (m && m.userData.clay.uClayBoil.value > 0) mesh.customDepthMaterial = m.userData.clayDepth;
+  else if (mesh.customDepthMaterial?.userData?.clayDepth) mesh.customDepthMaterial = undefined;   // never one set by someone else
+  return mesh;
 }
 
 // The boil: every clay surface shifts very slightly on each new stop-motion frame, as if re-touched by hand.
@@ -144,6 +169,7 @@ export function eye(radius = 0.08, { white = 0xf7f2e8, pupil = 0x15110e, pupilSi
   const p = new THREE.Mesh(new THREE.SphereGeometry(radius * pupilSize, 24, 16), bead(pupil));
   p.position.z = radius * (1 - pupilSize * 0.55);
   w.castShadow = p.castShadow = true;
+  clayShadow(w);
   g.add(w, p);
   g.userData.pupil = p;
   return g;
@@ -401,6 +427,7 @@ export function applyClay(root, opts = {}) {
       n.name = m.name; n.userData.claygen = cg; made.set(key, n); return n;
     });
     o.material = Array.isArray(o.material) ? out : out[0];
+    clayShadow(o);
   });
   return root;
 }

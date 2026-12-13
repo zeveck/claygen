@@ -52,9 +52,9 @@ with grain (right).
 
 ### A preview sheet with every model
 
-<img src="examples/media/puppet-sheet.jpg" alt="The clay person from the front, three-quarter, side and back beside its concept picture, then frames of its idle, walk, hop and wave" width="100%">
+<img src="examples/media/puppet-sheet.jpg" alt="The clay person from the front, three-quarter, side, back and low beside its concept picture, then frames of its idle, walk, hop and wave" width="100%">
 
-Front, three-quarter, side and back, with its height and a red arrow showing which way it faces,
+Front, three-quarter, side, back and a low view from near the floor (for the underside of a cap or a chin), with its height and a red arrow showing which way it faces,
 the picture it was sculpted from, and frames from each move. Claude checks every sheet against a
 checklist and fixes what's off: a character usually takes five or six rounds.
 

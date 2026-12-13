@@ -55,6 +55,9 @@ its outline crawls.
   so the shading inside hardly changes while the anti-aliased edge pixels flip on and off. Even a
   quarter of a puppet's boil made a big tree's outline shimmer against a dark wall, which is why the
   set doesn't boil at all.
+- Shadows boil with the clay: `applyClay` gives every boiling mesh a shadow material that moves the
+  same way, so a puppet's shadow on itself doesn't shimmer against its surface. For a boiling mesh
+  you made in code with `clay()`, call `clayShadow(mesh)`.
 - The boil is in each mesh's own units, so it grows with the mesh: a model scaled up four times boils
   four times as far. Keep big pieces still, or use `unit` (below).
 

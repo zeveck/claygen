@@ -30,5 +30,5 @@ node <imagegen2 skill folder>/generate.cjs --prompt "..." --output concepts/bear
 ## Using it
 
 Put it in `meta.reference` (a path relative to the model file) or pass `--reference`. The preview
-sheet shows it beside the four views. Compare the three-quarter view with it each round:
+sheet shows it beside the five views. Compare the three-quarter view with it each round:
 proportions first, then the silhouette, the face, and the colours (see lesson 6 in modelling.md).

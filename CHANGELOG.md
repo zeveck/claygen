@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.13.5
+
+- The preview sheet has a fifth view, low from near the floor, looking up, so the underside of a cap,
+  a hat's brim or a chin can be checked (#4). The examples' sheets are remade with it.
+- Shadows boil with the clay (#5): every boiling clay mesh gets a shadow material that moves the same
+  way, so a puppet's shadow on itself stays with its surface. `clayShadow(mesh)` does it for clay made
+  in code. Measured on a real scene, the difference between frames changed by about 0.01 of 255: the
+  shimmer wasn't visible before at that size, and it can't be now.
+
 ## v2026.12.13.4
 
 Fixes from an independent review of scenes:
