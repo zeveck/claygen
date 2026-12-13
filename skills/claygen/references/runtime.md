@@ -192,7 +192,9 @@ clips gives one still (a prop, a piece of scenery).
   `scale = height * pixelsPerMeter / heightPx`, the same `pixelsPerMeter` for the whole cast.
 - `--size` is a frame's height in pixels: 256 stays crisp on phones at a typical sprite size; draw
   sprites at no more than that size on screen. The JSON says the strips' total bytes.
-- A soft contact shadow is drawn under the feet; `--no-shadow` leaves it out for a game that draws its own.
+- A sprite is lit like the preview sheet's front views, whichever way it faces, so its colours match
+  the sheet and the picture. A soft contact shadow is drawn under the feet; `--no-shadow` leaves it out
+  for a game that draws its own.
 - Play a strip on twos: show frame `floor(t * fps) % frames`, and hold the last frame of a one-shot.
 
 ## Drawing efficiently

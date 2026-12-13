@@ -803,6 +803,28 @@ test('CLI view: serves the viewer and the model on this computer until stopped (
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('CLI make: a model that imports a shared helper keeps it in source/, and remakes from there', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'clay/lib'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'clay/lib/body.js'), "export const R = 0.3;\n");
+  fs.writeFileSync(path.join(dir, 'clay/shape.js'), "import { R } from './lib/body.js';\nexport function body({ sd, piece, root }) { root.part('body').add(piece(sd.sphere(0, R, 0, R), 0xc6914c, { seed: 1, detail: 30, floor: 0 })); }\n");
+  fs.writeFileSync(path.join(dir, 'clay/ball.model.js'), "import { body } from './shape.js';\nexport const meta = { name: 'ball' };\nexport function build(t) { body(t); return {}; }\n");
+  const a = cli(['make', 'clay/ball.model.js', '--dir', 'out', '--no-preview'], dir);
+  assert.equal(a.json.success, true, a.stdout + a.stderr);
+  assert.deepEqual(a.json.warnings, []);
+  for (const f of ['ball.model.js', 'shape.js', 'lib/body.js']) assert.ok(fs.existsSync(path.join(dir, 'out/ball/source', f)), f);
+  const rec = JSON.parse(fs.readFileSync(path.join(dir, 'out/ball/claygen.json'), 'utf8'));
+  assert.equal(rec.model.imports.length, 2); assert.ok(rec.model.imports.every((i) => i.sha1));
+  const again = cli(['make', 'out/ball/source/ball.model.js', '--dir', 'out2', '--no-preview'], dir);
+  assert.equal(again.json.success, true, again.stdout + again.stderr);
+  // A helper outside the model's folder can't be kept: it says so.
+  fs.writeFileSync(path.join(dir, 'clay/lib/up.model.js'), "import { body } from '../shape.js';\nexport const meta = { name: 'up' };\nexport function build(t) { body(t); return {}; }\n");
+  const up = cli(['make', 'clay/lib/up.model.js', '--dir', 'out', '--no-preview'], dir);
+  assert.equal(up.json.success, true, up.stdout + up.stderr);
+  assert.ok(up.json.warnings.some((w) => /outside the model's folder/.test(w)), JSON.stringify(up.json.warnings));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('CLI sprites: options are checked, a dry run says what it would write (gamegen#63)', async () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'm/blob'), { recursive: true });
@@ -817,6 +839,9 @@ test('CLI sprites: options are checked, a dry run says what it would write (game
   const page = fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8');
   assert.match(page, /alpha: true/); assert.match(page, /OrthographicCamera/); assert.match(page, /ShadowMaterial/);
   assert.match(page, /un-premultiplied/, 'edges carry no dark fringe');
+  assert.match(page, /set\.key\.castShadow = false/, 'the key stays where the set puts it, as on the sheet');
+  assert.match(page, /new THREE\.DirectionalLight\(0xffffff, 0\)/, 'the contact shadow comes from a light that adds no light');
+  assert.doesNotMatch(page, /set\.key\.position\.set/, 'the key is not moved overhead');
   assert.match(page, /res\.heightPx = Math\.round\(H \/ \(top - bottom\)\)/, 'the JSON says how many pixels the model\'s height takes');
   const src = fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8');
   assert.match(src, /height: state\.height, heightPx: state\.heightPx/);

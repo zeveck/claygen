@@ -30,9 +30,16 @@ try {
   // The set's lights, no backdrop: the sprite is cut out. The model is scaled to 1 unit tall, as on the sheet.
   const set = claySet(scene, { size: 3, light: q.get('light') || 'studio', shadowSize: 1.4 });
   set.backdrop.visible = false;
-  // The key light nearly overhead (a little to the front and left), so the shadow is a compact contact
-  // shadow under the feet that stays inside the frame and suits any game's own light.
-  set.key.position.set(-0.6, 6, 1.2); set.key.target.position.set(0, 0, 0);
+  // The key stays where the set puts it (high, front and left of the camera, as on the sheet's front views),
+  // so a sprite has the colours of its sheet and picture whichever way it faces. The contact shadow comes from
+  // a second light nearly overhead that adds no light (a shadow-only floor shows any light's shadow), so it
+  // stays a compact shadow under the feet, inside the frame, and suits any game's own light.
+  set.key.castShadow = false;
+  const shade = new THREE.DirectionalLight(0xffffff, 0);
+  shade.castShadow = shadow;
+  Object.assign(shade.shadow.camera, { left: -1.4, right: 1.4, top: 1.4, bottom: -1.4, near: 0.1, far: 18 });
+  shade.shadow.mapSize.set(2048, 2048); shade.shadow.bias = -0.0004; shade.shadow.normalBias = 0.02; shade.shadow.radius = 4;
+  shade.position.set(-0.6, 6, 1.2); shade.target.position.set(0, 0, 0); scene.add(shade, shade.target);
   const holder = new THREE.Group(); holder.add(gltf.scene); holder.scale.setScalar(1 / height); scene.add(holder);
   applyClay(gltf.scene);
   // A soft contact shadow: a floor that shows only the shadow falling on it.

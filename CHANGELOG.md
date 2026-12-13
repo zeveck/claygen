@@ -1,5 +1,17 @@
 # Changelog
 
+## v2026.12.13.15
+
+Found making a 2D clay game with gamegen:
+
+- Sprites are lit like the preview sheet's front views, so they keep the colours of the sheet and the
+  picture. They had the key light nearly overhead (for a compact contact shadow), which left the side a
+  sprite shows about a quarter darker and more orange. The contact shadow now comes from its own light,
+  which adds no light, and stays as it was.
+- A model can import a helper of its own (a shared body plan for a cast, beside the model or in a folder
+  below it). `make` keeps those files in `source/` with the model, so a remake from there works, and lists
+  them in `claygen.json`; one from outside the model's folder gets a warning.
+
 ## v2026.12.13.14
 
 - A sprite's JSON says how tall the model is (`height`, in meters) and how many pixels that takes in a

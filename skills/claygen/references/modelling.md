@@ -1,8 +1,13 @@
 # Modelling in clay
 
-A model file is a plain JavaScript module. It imports nothing: claygen passes `build()` everything
+A model file is a plain JavaScript module. It needs no imports: claygen passes `build()` everything
 it needs: `{ sd, op, piece, bead, root, onSurface, walkCycle, ease }`. Model in **puppet units**: about 1 unit tall, standing on y = 0, facing +Z (toward the
 viewer). `--height` scales it to meters when it's baked.
+
+Several models can share a helper of your own (one body plan for a cast of upright animals, say): put
+it beside the model files, or in a folder below them, and import it (`import { biped } from
+'./biped.js'`), passing it the toolkit `build()` was given. `make` keeps those files in the model's
+`source/` beside the model, so a remake from there works, and lists them in `claygen.json`.
 
 ```js
 // "A small, plump, worn nursery teddy bear in clay: honey-gold, no clothes, bead eyes."
