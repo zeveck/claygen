@@ -149,7 +149,9 @@ placement first (cheap: edit the scene file and run it again), models only when 
 - [ ] **The heroes are framed** and sharp; the set may crop at the edges.
 - [ ] **The light is warm and readable;** no part blown out to white.
 - [ ] **The loop:** the puppets move as their clips say, and nothing jumps at the seam.
-- [ ] **The JSON `warnings` list is empty.**
+- [ ] **The JSON `warnings` list is empty.** Over 300,000 triangles, it names the models that are
+      heavy but small in the shot: make those again with a lower `--detail`. Under the budget it says
+      nothing, and nothing needs lightening.
 - [ ] **The motion check:** `motion.set` (the puppets and `tick`'s motion held still, grain off) is
       what the set does between frames by itself: every region's `strong` under 0.001 (0.1%), and its `mean` under about 0.5. If
       not, the other rows say which cause: `noGrain`, `noFlicker`, `noSetBoil`, `noBoil` each switch

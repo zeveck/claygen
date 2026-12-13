@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.12.13.13
+
+- A scene over its triangle budget (300,000) names the models to lighten: the heaviest of those that are
+  small in the framed shot, with each one's triangles and share of the shot, and what to do (make it again
+  with a lower `--detail`). Under the budget it says nothing; nothing is ever re-sculpted by itself (#17).
+
 ## v2026.12.13.12
 
 Fixes from a bug check of the last three releases:

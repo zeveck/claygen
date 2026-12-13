@@ -14,7 +14,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { applyClay, clay, clayUnit, clayShadow, claySet, setupRenderer, seekClip, boil, frame as fit, flicker, boundsNow } from './clay.js';
 import { clayLens } from './lens.js';
-import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats, refOf, hostOf } from './scene-plan.js';
+import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats, refOf, hostOf, lightenAdvice } from './scene-plan.js';
 
 const FPS = 12;
 
@@ -392,9 +392,22 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
         const share = insideShare(small.wrapper, big.wrapper, boxOf(small.wrapper));
         if (share > 0.03) warn.push(`${small.spec.id} passes into ${big.spec.id} (${Math.round(share * 100)}% of its surface is inside it): move it, or put it on or in ${big.spec.id}`);
       }
-      let triangles = 0;
-      scene.traverse((o) => { if (o.isMesh && shown(o)) triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-      if (triangles > 300000) warn.push(`${triangles} triangles in all: over 300,000 is heavy for phones; lower some models' detail`);
+      const tris = (root) => { let n = 0; root.traverse((o) => { if (o.isMesh && shown(o)) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); return n; };
+      const triangles = tris(scene);
+      // Only over the budget: name the models that are heavy but small in the framed shot.
+      // Each model's own meshes, not those of models placed in or on it.
+      const wrappers = new Set(all.map((p) => p.wrapper));
+      const own = (p) => { const out = []; const walk = (o) => { if (o !== p.wrapper && wrappers.has(o)) return; if (o.isMesh && shown(o)) out.push(o); o.children.forEach(walk); }; walk(p.wrapper); return out; };
+      const sized = all.map((p) => {
+        const meshes = own(p), b = new THREE.Box3();
+        for (const m of meshes) b.union(boundsNow(m));
+        const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+        const lo = new THREE.Vector3(cx, b.min.y, cz).project(c), hi = new THREE.Vector3(cx, b.max.y, cz).project(c);
+        const n = meshes.reduce((s, o) => s + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3, 0);
+        return { id: p.spec.id, model: p.spec.model, triangles: Math.round(n), screen: b.isEmpty() ? 0 : Math.min(1, Math.abs(hi.y - lo.y) / 2) };
+      });
+      const advice = lightenAdvice(sized, Math.round(triangles));
+      if (advice) warn.push(advice);
       warn.push(...loopSeams(specs, have, frames));
       return { warnings: [...new Set(warn)], notes: [...new Set(notes)], triangles };
     },

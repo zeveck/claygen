@@ -456,6 +456,13 @@ test('scene plan: loops every clip fits evenly, orbit limits, motion per region,
   const r = plan.regionStats(a, b, w, h);
   assert.equal(r.right.strong, +(1 / 70).toFixed(5)); assert.equal(r.left.strong, 0); assert.equal(r.top.strong, 0);
   assert.equal(plan.regionStats(a, b, w, h, { topDown: false }).top.strong, +(1 / 90).toFixed(5), 'rows read bottom-up');
+  // #17: advice only over the budget, naming the heavy models that are small on screen.
+  const ms = [{ id: 'hero', triangles: 90000, screen: 0.5 }, { id: 'tree', triangles: 160000, screen: 0.1 }, { id: 'cup', triangles: 70000, screen: 0.05 }];
+  assert.equal(plan.lightenAdvice(ms, 290000), null, 'within the budget: nothing');
+  const adv = plan.lightenAdvice(ms, 320000);
+  assert.match(adv, /320,000 triangles in all/); assert.match(adv, /tree \(160,000 triangles, 10% of the shot's height\), cup/); assert.doesNotMatch(adv, /hero/);
+  assert.match(adv, /lower --detail/);
+  assert.match(plan.lightenAdvice([{ id: 'a', triangles: 200000, screen: 0.6 }, { id: 'b', triangles: 150000, screen: 0.4 }], 350000), /Lighten the heaviest: a \(200,000/, 'nothing small on screen: the heaviest');
   const x = plan.seeded('den'), y = plan.seeded('den'), z = plan.seeded('other');
   const xs = [x(), x(), x()];
   assert.deepEqual(xs, [y(), y(), y()]); assert.notDeepEqual(xs, [z(), z(), z()]);

@@ -138,6 +138,17 @@ export function loopSeams(specs, have = {}, frames) {
   return out;
 }
 
+// Only when a scene is over its triangle budget (#17): which models to lighten, those that are small in the
+// framed shot but heavy, with what to do. models: [{ id, model, triangles, screen }] (screen: the share of the
+// shot's height it takes). Returns a warning, or null when the scene is within the budget.
+export function lightenAdvice(models, total, limit = 300000) {
+  if (total <= limit) return null;
+  const small = models.filter((m) => m.screen < 0.25 && m.triangles > 0).sort((a, b) => b.triangles - a.triangles).slice(0, 3);
+  const names = (small.length ? small : [...models].sort((a, b) => b.triangles - a.triangles).slice(0, 3))
+    .map((m) => `${m.id} (${m.triangles.toLocaleString('en')} triangles, ${Math.round(m.screen * 100)}% of the shot's height)`);
+  return `${total.toLocaleString('en')} triangles in all: over ${limit.toLocaleString('en')} is heavy for phones. Lighten ${small.length ? 'the ones that are small on screen' : 'the heaviest'}: ${names.join(', ')}. Make each again with a lower --detail (0.5 is about a quarter of the triangles).`;
+}
+
 // OrbitControls limits: the azimuth within ±yaw of the framed shot's, the polar angle (from straight up)
 // within pitch, the distance within distance. The framed shot is always allowed.
 export function orbitLimits({ azimuth, polar, distance }, { yaw = 0.9, pitch = [0.5, 1.52], distance: dist = null } = {}) {
