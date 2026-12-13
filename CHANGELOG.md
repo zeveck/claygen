@@ -1,5 +1,15 @@
 # Changelog
 
+## v2026.12.13.8
+
+- Drawing efficiently, for every page and game using the kit (#18). runtime.md's new section, with what a
+  frame of the den example costs and where: cap the pixels at 1.5 on every device (not only phones), no
+  antialiasing on the canvas under the lens (it smooths its own buffer), draw still screens only when
+  something changed, and step down to one pixel per screen pixel when it's slow. The demo no longer
+  smooths edges twice.
+- A scene's page steps down sooner when dragging is slow (frames over 25 ms apart), but never because the
+  display itself runs at 30 Hz, and not because of a pause or a tab coming back.
+
 ## v2026.12.13.7
 
 - A scene's page does much less work. It draws only when something changed (a new pose, 12 a second;

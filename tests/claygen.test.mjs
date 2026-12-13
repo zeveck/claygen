@@ -370,6 +370,17 @@ test('the preview sheet has five views, the fifth low from near the floor (#4)',
   for (const f of ['SKILL.md', 'references/concepts.md']) assert.doesNotMatch(fs.readFileSync(path.join(SKILL, f), 'utf8'), /four views/, f);
 });
 
+test('drawing efficiently: the guide, the demo and the scene page (#18)', () => {
+  const rt = fs.readFileSync(path.join(SKILL, 'references/runtime.md'), 'utf8');
+  assert.match(rt, /## Drawing efficiently/);
+  assert.match(rt, /\*\*Cap the pixels on every device\*\*/);
+  assert.match(rt, /antialias: false/);
+  assert.match(rt, /\*\*Draw only when something changed\*\*/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'examples/demo/index.html'), 'utf8'), /antialias: false/);
+  const sc = fs.readFileSync(path.join(SKILL, 'kit/scene.js'), 'utf8');
+  assert.match(sc, /antialias: false/); assert.match(sc, /Math\.min\(devicePixelRatio, 1\.5\)/); assert.match(sc, /if \(dirty\)/); assert.match(sc, /median > Math\.max\(25, display \* 1\.6\) && pixelRatio > 1/);
+});
+
 test('big pieces use 32-bit indices', async () => {
   const g = sculpt(sd.sphere(0, 0, 0, 0.5), { detail: 160, ao: 0 });
   assert.ok(g.positions.length / 3 > 65535);

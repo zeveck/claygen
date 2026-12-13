@@ -434,11 +434,13 @@ export async function startScenePage({ mod, files, seconds = null, canvas = docu
     // For tests and checks: draw now (at time t, if given) and return the picture (a screenshot can time
     // out on a busy page).
     window.__scene = { world, camera, controls, draws: 0, pixelRatio: () => pixelRatio, snap: (t = null) => { const f = t == null ? Math.max(0, last) : world.seek(t); draw(f, true); return canvas.toDataURL('image/jpeg', 0.9); } };
-    // If drawing is still slow on this computer (frames drawn back to back over 40 ms apart, as while
-    // dragging), drop to one pixel per CSS pixel, without moving the camera. The time between frames counts
-    // the graphics chip's work, which timing the draw call alone wouldn't.
-    const times = [];
-    let drewLast = false, lastDraw = 0;
+    // If drawing is still slow on this computer, drop to one pixel per CSS pixel, without moving the camera.
+    // Slow means frames drawn back to back (as while dragging) come more than 25 ms apart and clearly later
+    // than the display's own frames (a 30 Hz display isn't slow). The time between frames counts the
+    // graphics chip's work, which timing the draw call alone wouldn't. Gaps over 200 ms (a tab coming back,
+    // a pause) don't count.
+    const times = [], idle = [];
+    let drewLast = false, lastDraw = 0, lastTick = 0;
     const loop = (now) => {
       real += Math.min(0.1, (now - prev) / 1000); prev = now;
       const f = Math.floor(real * world.fps) % world.frames;
@@ -446,14 +448,21 @@ export async function startScenePage({ mod, files, seconds = null, canvas = docu
       if (fresh) { world.seek(f / world.fps); last = f; dirty = true; }
       controls.update();   // damping: keeps sending 'change' while the camera settles
       if (dirty) {
-        if (drewLast) times.push(now - lastDraw);
+        const gap = now - lastDraw;
+        if (drewLast && gap < 200) times.push(gap);
         draw(f, fresh); dirty = false; drewLast = true; lastDraw = now; window.__scene.draws++;
         if (times.length === 24) {
           const median = times.sort((a, b) => a - b)[12];
-          if (median > 40 && pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); lens.setSize(); dirty = true; }
+          const display = idle.length >= 12 ? [...idle].sort((a, b) => a - b)[idle.length >> 1] : 1000 / 60;
+          if (median > Math.max(25, display * 1.6) && pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); lens.setSize(); dirty = true; }
           times.length = 0;
         }
-      } else drewLast = false;
+      } else {
+        // a frame with nothing to draw: the display's own pace
+        if (!drewLast && now - lastTick < 200) { idle.push(now - lastTick); if (idle.length > 60) idle.shift(); }
+        drewLast = false;
+      }
+      lastTick = now;
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);

@@ -1,6 +1,6 @@
 {
   "name": "claygen",
-  "version": "2026.12.13.7",
+  "version": "2026.12.13.8",
   "description": "Make stop-motion clay (claymation) 3D models in code: characters sculpted from soft shapes with finger marks and lumps, posed and animated on twos, baked to game-ready GLB files with preview sheets, plus a small kit that gives games the clay surface, the boil, the miniature set and the lens. No API key or paid service needed.",
   "author": { "name": "zeveck" },
   "homepage": "https://github.com/zeveck/claygen",

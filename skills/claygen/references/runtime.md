@@ -148,6 +148,7 @@ For a hero shot, a title screen or a page, use the whole miniature look:
 
 ```js
 import { clayLens } from './vendor/claygen/kit/lens.js';
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });   // the lens smooths edges itself
 const lens = clayLens(renderer, scene, camera, { focus: 0.5, band: 0.3, blur: 2 });
 lens.render(clock.frame);                      // instead of renderer.render
 ```
@@ -161,9 +162,39 @@ For gameplay, a strong tilt-shift blur can hide what the player needs to see: ke
 `createStage` in stage.js puts the set, the lens and a model together in one call, as the preview
 sheet does.
 
+## Drawing efficiently
+
+The clay surface is worked out for every pixel, so most of what a frame costs grows with the number of
+pixels drawn. Measured on the cozy-den example (three models and a room, 82,000 triangles) at 1280x720,
+one thing switched off at a time, in a browser drawing in software (so the times only compare with each
+other; a graphics chip is many times faster):
+
+| | ms a frame |
+|---|---|
+| everything on | 2,130 |
+| a quarter of the pixels (640x360) | 680 |
+| a plain material instead of the clay surface | 1,510 |
+| no lens blur | 1,700 |
+| no shadows | 1,990 |
+| no fingerprints | no change (they switch themselves off where they'd be too fine to see) |
+
+So the pixels drawn are the biggest lever, then the clay surface (which is the look), then the blur.
+
+- **Cap the pixels on every device**, not only phones:
+  `renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))`. A high-resolution screen at 2 draws
+  four times the pixels of 1, for little you can see under the lens's blur and grain.
+- **No antialiasing on the canvas** when you draw through `clayLens`: it multisamples its own buffer,
+  so the canvas's would be done twice for nothing (`antialias: false`).
+- **Draw only when something changed** on a page or a still screen (a title screen, a scene): a new
+  stop-motion frame (12 a second), the camera moving, a resize. During play the camera and the player
+  move every frame, so drawing every frame is right there.
+- **Step down when it's slow:** if frames drawn back to back are more than about 25 ms apart, drop to
+  one pixel per screen pixel (`renderer.setPixelRatio(1)`, then `lens.setSize()`). The scene page
+  does this by itself.
+
 ## Phones
 
-- Cap the pixels: `renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))`.
+- The pixel cap above, and the rest of this list.
 - Keep characters under about 30,000 triangles (`make --detail 0.5` roughly quarters a model's
   triangles) and a scene under about 300,000.
 - One shadow-casting light with a 1024 shadow map (`set.key.shadow.mapSize.set(1024, 1024)`).

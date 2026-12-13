@@ -26,7 +26,7 @@ import { clayLens } from '../../skills/claygen/kit/lens.js';
 const note = document.getElementById('note'), bar = document.getElementById('bar');
 try {
   const canvas = document.getElementById('c');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });   // the lens smooths edges itself
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.25, 80);
