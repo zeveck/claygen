@@ -175,6 +175,8 @@ models, the kit and three.js, `renders/still.png`, `renders/loop.webp`, and `cla
 | `inspect <name>` | Size, parts, triangles and moves |
 | `kit <folder>` | Copy the clay kit and three.js into a game or page |
 | `scene <scene.js>` | Put models together in a scene: a page to look around, a still and a looping animation |
+| `sprites <name>` | Clay sprites for a 2D game: each move as a strip of frames with a see-through background |
+| `view <name>` | Look at a model in your browser: turn it around, play each move, see its joints |
 | `--dir <folder>` | Where models go (normally `assets/claygen`) |
 | `--name <name>` | What to call the model |
 | `--height <meters>` | How tall it really is |
@@ -193,6 +195,10 @@ models, the kit and three.js, `renders/still.png`, `renders/loop.webp`, and `cla
 | `--seconds <n>` | How long a scene's loop is |
 | `--embed` | Store a scene's models as text, for hosts that won't serve 3D files (like Claude artifacts) |
 | `--no-render` | Write a scene's folder without the pictures |
+| `--port <n>` | The port `view` uses (normally 8738) |
+| `--angle <angle>` | The angle sprites are seen from: `side`, `three-quarter` or `top` |
+| `--dirs <n>` | How many ways a sprite faces: 1, 4 or 8 |
+| `--no-shadow` | Sprites without a shadow under the feet |
 | `--dry-run` | Say what would happen, without doing it |
 
 **In a game:** the 3D files work anywhere a GLB does: the sculpting is baked in, and the moves are

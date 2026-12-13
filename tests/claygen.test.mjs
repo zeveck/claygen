@@ -539,6 +539,66 @@ test('kit scene.js: sizes, placement, clay unit, the set still, clips with offse
   assert.doesNotMatch(warn, /blob floats/, warn);
 });
 
+test('bending limbs: a skinned chain along the part, weights from distance, children follow (#2)', async () => {
+  const dir = kitDir();
+  const beast = { meta: { name: 'beast' }, build: ({ sd, op, piece, root }) => {
+    const body = root.part('body');
+    body.add(piece(op.intersect(sd.ellipsoid(0, 0.3, 0, 0.25, 0.3, 0.25), sd.box(0, 0.6, 0, 1, 0.6, 1, 0.001)), 0x8a6a4a, { detail: 30, floor: 0 }));
+    const tail = body.part('tail', { at: [0, 0.3, -0.22] }).bend({ bones: 3 });
+    tail.add(piece(sd.capsule([0, 0.3, -0.22], [0, 0.3, -0.82], 0.05, 0.03), 0x8a6a4a, { detail: 60 }));
+    tail.attach('TailTip', [0, 0.3, -0.8]);
+    return { poses: { curl: { tail: { bend: [1.2, 0, 0] } }, elbow: { tail: { bend: [[0, 0, 0], [1.4, 0, 0]] } } },
+      clips: { curl: { loop: false, keys: [[0, 'rest'], [4, 'curl']] }, elbow: { loop: false, keys: [[0, 'rest'], [4, 'elbow']] } } };
+  } };
+  const { glb, info } = await bake(beast, { height: 0.5 });
+  assert.deepEqual(info.warnings, []);
+  fs.writeFileSync(path.join(dir, 'beast.glb'), glb);
+  fs.writeFileSync(path.join(dir, 'bend.mjs'), `
+    import fs from 'node:fs';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+    import { applyClay } from './kit/clay.js';
+    const b = fs.readFileSync('beast.glb');
+    new GLTFLoader().parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '', (g) => {
+      let tail = null; g.scene.traverse((o) => { if (o.isSkinnedMesh) tail = o; });
+      const w = tail.geometry.attributes.skinWeight, idx = tail.geometry.attributes.skinIndex;
+      let sumOk = true; for (let i = 0; i < w.count; i++) { const s = w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i); if (Math.abs(s - 1) > 1e-4) sumOk = false; }
+      const pos = tail.geometry.attributes.position;
+      let tip = 0, root = 0; for (let i = 0; i < pos.count; i++) { if (pos.getZ(i) < pos.getZ(tip)) tip = i; if (Math.abs(pos.getZ(i)) + Math.abs(pos.getY(i)) < Math.abs(pos.getZ(root)) + Math.abs(pos.getY(root))) root = i; }
+      const at = (i) => { g.scene.updateMatrixWorld(true); const v = new THREE.Vector3().fromBufferAttribute(pos, i); tail.applyBoneTransform(i, v); return v.applyMatrix4(tail.matrixWorld); };
+      const socket = () => { g.scene.updateMatrixWorld(true); return g.scene.getObjectByName('TailTip').getWorldPosition(new THREE.Vector3()); };
+      const restTip = at(tip), restRoot = at(root), restSock = socket();
+      const mixer = new THREE.AnimationMixer(g.scene), play = (n) => { mixer.stopAllAction(); const a = mixer.clipAction(g.animations.find((c) => c.name === n)); a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; a.play(); mixer.setTime(10); };
+      play('curl'); const curlTip = at(tip), curlRoot = at(root), curlSock = socket();
+      play('elbow'); const elbowTip = at(tip);
+      // No crease: points in the same ring round the tail (it runs along -z from its pivot) have the same
+      // blended bone number (sum of weight x bone); the old weights jumped by 0.05 at the segments' middles.
+      const order = [...Array(pos.count).keys()].sort((a, c) => pos.getZ(c) - pos.getZ(a));
+      const e = (i) => w.getX(i) * idx.getX(i) + w.getY(i) * idx.getY(i) + w.getZ(i) * idx.getZ(i) + w.getW(i) * idx.getW(i);
+      let worst = 0;
+      for (let k = 1; k < order.length; k++) if (Math.abs(pos.getZ(order[k]) - pos.getZ(order[k - 1])) < 0.002) worst = Math.max(worst, Math.abs(e(order[k]) - e(order[k - 1])));
+      const copy = SkeletonUtils.clone(g.scene); applyClay(copy); let clayed = false; copy.traverse((o) => { if (o.isSkinnedMesh && o.material.userData.clay && o.customDepthMaterial) clayed = true; });
+      console.log(JSON.stringify({ skinned: !!tail, bones: tail.skeleton.bones.length, sumOk, maxBones: Math.max(...Array.from({ length: idx.count }, (_, i) => (w.getZ(i) > 0) + (w.getW(i) > 0))),
+        tipMoved: curlTip.distanceTo(restTip), rootMoved: curlRoot.distanceTo(restRoot), sockMoved: curlSock.distanceTo(restSock), elbowTip: elbowTip.distanceTo(restTip), worst, clayed }));
+    }, (e) => console.log(JSON.stringify({ error: String(e) })));`);
+  const r = spawnSync(process.execPath, ['bend.mjs'], { cwd: dir, encoding: 'utf8' });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}');
+  assert.equal(o.skinned, true, r.stderr + r.stdout);
+  assert.equal(o.bones, 3);
+  assert.ok(o.sumOk, 'weights sum to 1');
+  assert.equal(o.maxBones, 0, 'two bones at most per vertex');
+  assert.ok(o.tipMoved > 0.1, `the tip moves (${o.tipMoved})`);
+  assert.ok(o.rootMoved < 0.02, `the root stays (${o.rootMoved})`);
+  assert.ok(o.sockMoved > 0.1, `a child on the bend follows it (${o.sockMoved})`);
+  assert.ok(o.elbowTip > 0.05, `a per-bone bend (an elbow) moves the tip (${o.elbowTip})`);
+  assert.ok(o.clayed, 'a copy (SkeletonUtils.clone) takes clay, with a boiling shadow');
+  assert.ok(o.worst < 0.03, `no crease: points in one ring round the limb blend alike (worst step ${o.worst.toFixed(3)} of a bone)`);
+  const forgot = { ...beast, build: (k) => { const r = beast.build(k); k.root.all().forEach((p) => { delete p.bendBones; }); return r; } };
+  assert.match((await bake(forgot)).info.warnings.join('\n'), /pose curl bends tail, which can't bend: make it with \.bend\(\{ bones \}\)/);
+});
+
 test('scenes: glass and water, volumes, attach points and beside (#16)', async () => {
   const dir = kitDir();
   const tank = { meta: { name: 'tank' }, build: ({ sd, op, piece, root }) => {
@@ -712,6 +772,43 @@ test('CLI: an edited model remade from another folder keeps its folder; paths ar
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('CLI view: serves the viewer and the model on this computer until stopped (#3)', async () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'm/blob'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'm/blob/blob.glb'), (await bake(blob, { height: 0.3 })).glb);
+  const dry = cli(['view', 'blob', '--dir', 'm', '--port', '8799', '--dry-run'], dir);
+  assert.match(dry.json.url, /^http:\/\/127\.0\.0\.1:8799\/viewer\/view\.html\?glb=\/model\.glb/);
+  const { spawn } = await import('node:child_process');
+  const p = spawn(process.execPath, [CLI, 'view', 'blob', '--dir', 'm', '--port', '8799'], { cwd: dir });
+  const line = await new Promise((ok) => { let out = ''; p.stdout.on('data', (d) => { out += d; if (out.includes('\n')) ok(out.split('\n')[0]); }); });
+  const j = JSON.parse(line);
+  assert.equal(j.success, true);
+  const page = await fetch(j.url), model = await fetch('http://127.0.0.1:8799/model.glb');
+  assert.equal(page.status, 200); assert.match(await page.text(), /window\.claygenView/);
+  assert.equal(model.status, 200);
+  const exited = new Promise((ok) => p.on('exit', ok));
+  p.kill('SIGTERM');
+  await exited;
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('CLI sprites: options are checked, a dry run says what it would write (gamegen#63)', async () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'm/blob'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'm/blob/blob.glb'), (await bake(blob, { height: 0.3 })).glb);
+  const dry = cli(['sprites', 'blob', '--dir', 'm', '--angle', 'top', '--dirs', '4', '--size', '128', '--no-shadow', '--dry-run'], dir);
+  assert.equal(dry.json.success, true, dry.stdout);
+  assert.deepEqual([dry.json.angle, dry.json.dirs, dry.json.size, dry.json.shadow], ['top', 4, 128, false]);
+  assert.match(dry.json.out, /m[\\/]blob[\\/]sprites$/);
+  assert.match(cli(['sprites', 'blob', '--dir', 'm', '--angle', 'below', '--dry-run'], dir).json.error, /--angle is side, three-quarter or top/);
+  assert.match(cli(['sprites', 'blob', '--dir', 'm', '--dirs', '3', '--dry-run'], dir).json.error, /--dirs is 1, 4 or 8/);
+  assert.match(cli(['sprites', 'blob', '--dir', 'm', '--size', 'hd', '--dry-run'], dir).json.error, /frame height in pixels/);
+  const page = fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8');
+  assert.match(page, /alpha: true/); assert.match(page, /OrthographicCamera/); assert.match(page, /ShadowMaterial/);
+  assert.match(page, /un-premultiplied/, 'edges carry no dark fringe');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('release files agree', () => {
   const plugin = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills/.claude-plugin/plugin.json'), 'utf8'));
   const top = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').match(/^## v(\S+)/m);
@@ -724,7 +821,7 @@ test('every command and option is in the help, SKILL.md and the README', () => {
   const help = cli(['--help']).stdout;
   const skill = fs.readFileSync(path.join(SKILL, 'SKILL.md'), 'utf8'), readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   const flags = [...new Set(help.match(/--[a-z][a-z-]+/g))].filter((f) => !['--version', '--help'].includes(f));
-  const commands = ['make', 'preview', 'render', 'inspect', 'kit', 'scene'];
+  const commands = ['make', 'preview', 'render', 'inspect', 'kit', 'scene', 'view', 'sprites'];
   assert.ok(flags.length >= 15);
   for (const f of flags) { assert.ok(skill.includes(`\`${f}`), `SKILL.md has ${f}`); assert.ok(readme.includes(`\`${f}`), `README has ${f}`); }
   for (const c of commands) { assert.ok(skill.includes(`\`${c} `), `SKILL.md has ${c}`); assert.ok(readme.includes(`\`${c} `), `README has ${c}`); }

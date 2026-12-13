@@ -138,7 +138,8 @@ function tick(dt) {
   model's own units, or undo the root's scale on a holder group.
 - `applyClay` works on one model or a whole scene of them (each model goes by its own clips), and
   calling it again rebuilds the same clay. Clay made in code with `clay()`, and the set's, is left alone.
-- `applyClay` once per loaded model, then `clone()` (or `SkeletonUtils.clone`) for more copies: clones
+- `applyClay` once per loaded model, then `SkeletonUtils.clone(model)` for more copies (from
+  `three/addons/utils/SkeletonUtils.js`; a plain `clone()` breaks a model with bending limbs): copies
   share the clay materials, so a crowd costs no more to boil than one.
 - For tests and play-tests: `clock.set(seconds)` jumps straight to a time.
 
@@ -168,6 +169,26 @@ For gameplay, a strong tilt-shift blur can hide what the player needs to see: ke
 (1 to 1.5) or 0, and keep the vignette and grain, which cost little and still say "photographed".
 `createStage` in stage.js puts the set, the lens and a model together in one call, as the preview
 sheet does.
+
+## Sprites for 2D games
+
+```bash
+node ${CLAUDE_SKILL_DIR}/claygen.cjs sprites hero --clips idle,walk,jump --angle side --size 256
+```
+
+Each clip becomes a strip of frames (`<name>-<clip>.png`, or `<name>-<clip>-<direction>.png` with
+`--dirs 4` or `8`) on a transparent background, on twos, with the clay's boil and the set's light in
+them. `<name>.json` gives the frame size, the anchor (the feet, in pixels from a frame's top left, the
+same for every clip and direction), and each clip's frames, fps and whether it loops. A model with no
+clips gives one still (a prop, a piece of scenery).
+
+- `--angle`: `side` (nearly level, for side-scrollers), `three-quarter` or `top` (for top-down games).
+- `--dirs 1` faces right; a side-scroller flips it for left (the light flips with it, which is rarely
+  noticed). `--dirs 4` is front, right, back and left; `8` adds the diagonals.
+- `--size` is a frame's height in pixels: 256 stays crisp on phones at a typical sprite size; draw
+  sprites at no more than that size on screen. The JSON says the strips' total bytes.
+- A soft contact shadow is drawn under the feet; `--no-shadow` leaves it out for a game that draws its own.
+- Play a strip on twos: show frame `floor(t * fps) % frames`, and hold the last frame of a one-shot.
 
 ## Drawing efficiently
 

@@ -18,7 +18,7 @@ export class GlbBuilder {
     if (padBytes) this.chunks.push(Buffer.alloc(padBytes));
     this.length += bytes.length + padBytes;
     this.json.bufferViews.push({ buffer: 0, byteOffset: offset, byteLength: bytes.length, ...(target ? { target } : {}) });
-    const n = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type];
+    const n = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type];
     const acc = { bufferView: this.json.bufferViews.length - 1, componentType, count: array.length / n, type };
     if (min) acc.min = min; if (max) acc.max = max; if (normalized) acc.normalized = true;
     this.json.accessors.push(acc);

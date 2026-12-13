@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>claygen sprites</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }</script>
+</head><body style="margin:0;background:#000">
+<script type="module">
+// Clay sprites for 2D games: each clip's frames (on twos, the boil baked in, the set's light) on a
+// transparent background, from a fixed angle, through an orthographic camera, so a sprite is the same size
+// wherever it is. One frame box for every clip and direction, so the feet stay at one anchor point.
+// ?glb=/model.glb&clips=a,b&angle=side|three-quarter|top&dirs=1|4|8&size=256&shadow=1&light=studio
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { applyClay, claySet, setupRenderer, boil, seekClip } from '../kit/clay.js';
+const q = new URLSearchParams(location.search);
+const res = {};
+const run = async () => {
+try {
+  const gltf = await new GLTFLoader().loadAsync(q.get('glb'));
+  const ext = gltf.scene.userData?.claygen || {};
+  const box0 = new THREE.Box3().setFromObject(gltf.scene), height = ext.height || (box0.max.y - box0.min.y) || 1;
+  const size = Number(q.get('size') || 256), ss = 2, shadow = q.get('shadow') !== '0';
+  const angle = q.get('angle') || 'side', dirsN = Number(q.get('dirs') || 1);
+  // Directions the character faces, as a turn of the model (it faces +Z, toward the camera, at 0).
+  const DIRS = { 1: [['right', Math.PI / 2]], 4: [['front', 0], ['right', Math.PI / 2], ['back', Math.PI], ['left', -Math.PI / 2]],
+    8: [['front', 0], ['front-right', Math.PI / 4], ['right', Math.PI / 2], ['back-right', 3 * Math.PI / 4], ['back', Math.PI], ['back-left', -3 * Math.PI / 4], ['left', -Math.PI / 2], ['front-left', -Math.PI / 4]] }[dirsN];
+  if (!DIRS) throw new Error('dirs is 1, 4 or 8');
+  const ELEV = { side: 0.12, 'three-quarter': 0.52, top: 1.05 }[angle];
+  if (ELEV == null) throw new Error('angle is side, three-quarter or top');
+
+  const scene = new THREE.Scene();
+  // The set's lights, no backdrop: the sprite is cut out. The model is scaled to 1 unit tall, as on the sheet.
+  const set = claySet(scene, { size: 3, light: q.get('light') || 'studio', shadowSize: 1.4 });
+  set.backdrop.visible = false;
+  const holder = new THREE.Group(); holder.add(gltf.scene); holder.scale.setScalar(1 / height); scene.add(holder);
+  applyClay(gltf.scene);
+  // A soft contact shadow: a floor that shows only the shadow falling on it.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.32 }));
+  floor.receiveShadow = true; floor.visible = shadow; scene.add(floor);
+
+  const canvas = document.createElement('canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true, premultipliedAlpha: true });
+  setupRenderer(renderer, set);
+  renderer.setClearColor(0x000000, 0);
+  renderer.shadowMap.autoUpdate = false;
+
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 50);
+  const look = new THREE.Vector3(0, 0.5, 0), dirV = new THREE.Vector3(0, Math.sin(ELEV), Math.cos(ELEV));
+  camera.position.copy(look).addScaledVector(dirV, 10); camera.lookAt(look); camera.updateMatrixWorld();
+
+  const wanted = q.get('clips') ? q.get('clips').split(',') : null;
+  const clips = gltf.animations.filter((c) => !wanted || wanted.includes(c.name));
+  if (wanted) for (const n of wanted) if (!gltf.animations.some((c) => c.name === n)) throw new Error(`no clip ${n}; it has ${gltf.animations.map((c) => c.name).join(', ') || 'none'}`);
+  const mixer = new THREE.AnimationMixer(gltf.scene);
+  const framesOf = (clip) => clip ? (clip.userData?.frames ?? Math.round(clip.duration * 12)) : 1;
+  const pose = (clip, f) => {
+    if (!clip) return;
+    mixer.stopAllAction(); const a = mixer.clipAction(clip);
+    if (!clip.userData?.loop) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+    a.play(); seekClip(mixer, a, f / (clip.userData?.fps || 12) + 1e-4);
+  };
+  const list = clips.length ? clips : [null];   // a model with no clips: one still
+
+  // One box over every frame of every clip and direction, in the camera's view, with a margin.
+  const vb = new THREE.Box3(), tmp = new THREE.Box3(), v = new THREE.Vector3(), inv = camera.matrixWorldInverse;
+  for (const [, turn] of DIRS) for (const clip of list) for (let f = 0; f < framesOf(clip); f++) {
+    holder.rotation.y = turn; pose(clip, f); scene.updateMatrixWorld(true);
+    tmp.setFromObject(holder);
+    for (let i = 0; i < 8; i++) { v.set(i & 1 ? tmp.max.x : tmp.min.x, i & 2 ? tmp.max.y : tmp.min.y, i & 4 ? tmp.max.z : tmp.min.z).applyMatrix4(inv); vb.expandByPoint(v); }
+  }
+  const pad = 0.06 + (shadow ? 0.12 : 0);
+  const left = vb.min.x - pad, right = vb.max.x + pad, top = vb.max.y + 0.04, bottom = vb.min.y - (shadow ? pad : 0.04);
+  Object.assign(camera, { left, right, top, bottom }); camera.updateProjectionMatrix();
+  const W = Math.round(size * (right - left) / (top - bottom)), H = size;
+  renderer.setSize(W * ss, H * ss, false);
+  // Where the feet are (the origin on the floor), in pixels from the frame's top left.
+  const feet = new THREE.Vector3(0, 0, 0).applyMatrix4(inv);
+  const anchor = [Math.round((feet.x - left) / (right - left) * W), Math.round((top - feet.y) / (top - bottom) * H)];
+
+  const out = document.createElement('canvas'), c2 = out.getContext('2d'), gl = renderer.getContext(), px = new Uint8Array(W * ss * H * ss * 4);
+  // One frame: averaged over 2x2 pixels in premultiplied form, then un-premultiplied, so edges carry no dark fringe.
+  const shoot = (clip, f, turn, x) => {
+    holder.rotation.y = turn; pose(clip, f); boil(f); renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+    gl.readPixels(0, 0, W * ss, H * ss, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const img = c2.createImageData(W, H), RW = W * ss;
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const o = ((H * ss - 1 - (y * ss + j)) * RW + (xx * ss + i)) * 4; r += px[o]; g += px[o + 1]; b += px[o + 2]; a += px[o + 3]; }
+      const o = (y * W + xx) * 4;
+      if (a > 0) { img.data[o] = Math.min(255, r * 255 / a); img.data[o + 1] = Math.min(255, g * 255 / a); img.data[o + 2] = Math.min(255, b * 255 / a); img.data[o + 3] = a / (ss * ss); }
+    }
+    c2.putImageData(img, x, 0);
+  };
+  window.__sprites = {
+    // A strip: every frame of a clip (or the still), facing one way, side by side. Returns a PNG data URL.
+    strip(name, dir) {
+      const clip = name === 'still' ? null : clips.find((c) => c.name === name), turn = DIRS.find((d) => d[0] === dir)[1], n = framesOf(clip);
+      out.width = W * n; out.height = H; c2.clearRect(0, 0, out.width, out.height);
+      for (let f = 0; f < n; f++) shoot(clip, f, turn, f * W);
+      return out.toDataURL('image/png');
+    },
+  };
+  res.ok = true; res.frame = [W, H]; res.anchor = anchor; res.dirs = DIRS.map((d) => d[0]);
+  res.clips = list.map((c) => c ? { name: c.name, frames: framesOf(c), fps: c.userData?.fps || 12, loop: !!c.userData?.loop } : { name: 'still', frames: 1, fps: 12, loop: false });
+} catch (e) { res.error = String(e.stack || e); }
+window.claygenSprites = res;
+};
+if (document.readyState === 'complete') setTimeout(run, 50); else addEventListener('load', () => setTimeout(run, 50));
+</script></body></html>

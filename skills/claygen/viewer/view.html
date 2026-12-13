@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>claygen view</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }</script>
+<style>
+html,body{margin:0;height:100%;background:#2a231d;color:#f6ead8;font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:linear-gradient(transparent,rgba(20,14,10,.6))}
+button{font:inherit;color:inherit;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:6px 10px;min-height:36px;cursor:pointer}
+button[aria-pressed=true]{background:#c8742e;border-color:#c8742e}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#info{margin-right:auto;opacity:.85}
+</style>
+</head><body>
+<canvas id="c" aria-label="The model on a clay set. Drag to look around."></canvas>
+<div id="bar"><span id="info">Loading</span></div>
+<script type="module">
+// An interactive look at one model: drag to orbit, a button per clip (played on twos), its joints.
+// ?glb=/model.glb&light=studio
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createStage } from '../kit/stage.js';
+import { boil, seekClip } from '../kit/clay.js';
+const q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+const canvas = $('c'), bar = $('bar');
+try {
+  const gltf = await new GLTFLoader().loadAsync(q.get('glb') || '/model.glb');
+  const ext = gltf.scene.userData?.claygen || {};
+  const box = new THREE.Box3().setFromObject(gltf.scene), height = ext.height || (box.max.y - box.min.y) || 1;
+  // Draw at most 1.5 pixels per screen pixel; the lens smooths edges itself.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  let W = innerWidth, H = innerHeight;
+  renderer.setSize(W, H);
+  const stage = createStage({ renderer, width: W, height: H, light: q.get('light') || ext.light || 'studio', lens: { focus: 0.5, band: 0.35, blur: 1.2 } });
+  const holder = stage.add(gltf.scene, { height });
+  holder.rotation.y = -0.45;
+  let triangles = 0;
+  gltf.scene.traverse((o) => { if (o.isMesh) triangles += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  $('info').textContent = `${height < 1 ? height.toFixed(3) : height.toFixed(2)} m tall · ${Math.round(triangles).toLocaleString()} triangles · drag to look around`;
+  // Orbit around the model, never below the floor.
+  const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / height;
+  stage.frame({ target: [0, 0.5, 0], dir: [0, 0.25, 1], width: Math.max(1.3, span * 1.3), height: 1.3 });
+  const controls = new OrbitControls(stage.camera, canvas);
+  Object.assign(controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, maxPolarAngle: Math.PI / 2 - 0.05, minDistance: 0.8, maxDistance: 8 });
+  controls.target.set(0, 0.5, 0); controls.update();
+  // Joints: a dot at each part's pivot, a cube at each attach point, and the bones of bending parts.
+  const joints = new THREE.Group(); joints.visible = false; stage.scene.add(joints);
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0xffd34d, depthTest: false }), sockMat = new THREE.MeshBasicMaterial({ color: 0x4dd2ff, depthTest: false });
+  const markers = [];
+  gltf.scene.traverse((o) => {
+    if (o.isMesh || o.isBone || o === gltf.scene || /\.clay$/.test(o.name) || o.parent === gltf.scene) return;
+    const socket = o.children.length === 0;   // an attach point: an empty node
+    const m = new THREE.Mesh(socket ? new THREE.BoxGeometry(0.03, 0.03, 0.03) : new THREE.SphereGeometry(0.018, 12, 8), socket ? sockMat : dotMat);
+    m.renderOrder = 10; joints.add(m); markers.push([m, o]);
+  });
+  let bones = null;
+  gltf.scene.traverse((o) => { if (o.isSkinnedMesh && !bones) { bones = new THREE.SkeletonHelper(gltf.scene); bones.visible = false; stage.scene.add(bones); } });
+  const placeMarkers = () => { if (joints.visible) for (const [m, o] of markers) o.getWorldPosition(m.position); };
+
+  // Clips on twos.
+  const mixer = new THREE.AnimationMixer(gltf.scene);
+  let action = null, since = 0, playing = null;
+  const fps = 12;
+  let real = 0, last = -1, dirty = true, prev = performance.now();
+  const play = (clip, button) => {
+    mixer.stopAllAction(); action = mixer.clipAction(clip);
+    if (!clip.userData?.loop) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
+    action.reset().play(); since = real; playing = clip;
+    for (const b of bar.querySelectorAll('button[data-clip]')) b.setAttribute('aria-pressed', String(b === button));
+    dirty = true;
+  };
+  const button = (label, fn, pressed = null) => { const b = document.createElement('button'); b.textContent = label; if (pressed != null) b.setAttribute('aria-pressed', String(pressed)); b.onclick = () => fn(b); bar.append(b); return b; };
+  for (const clip of gltf.animations) { const b = button(clip.name, (el) => play(clip, el), false); b.dataset.clip = clip.name; }
+  button('Joints', (b) => { joints.visible = !joints.visible; if (bones) bones.visible = joints.visible; b.setAttribute('aria-pressed', String(joints.visible)); dirty = true; }, false);
+  if (gltf.animations.length) play(gltf.animations.find((c) => c.name === 'idle') || gltf.animations[0], bar.querySelector('button[data-clip]'));
+
+  controls.addEventListener('change', () => { dirty = true; });
+  addEventListener('resize', () => { W = innerWidth; H = innerHeight; renderer.setSize(W, H); stage.lens.setSize(); stage.camera.aspect = W / H; stage.camera.updateProjectionMatrix(); dirty = true; });
+  // Draw only when something changed: a new pose (12 a second while a clip plays), the camera, a resize.
+  const loop = (now) => {
+    real += Math.min(0.1, (now - prev) / 1000); prev = now;
+    const f = Math.floor(real * fps);
+    if (f !== last) {
+      last = f;
+      if (action) { const cf = playing.userData?.fps || fps; seekClip(mixer, action, Math.floor((real - since) * cf) / cf); boil(f); renderer.shadowMap.needsUpdate = true; dirty = true; }
+    }
+    controls.update();
+    if (dirty) { placeMarkers(); stage.lens.render(f); dirty = false; }
+    requestAnimationFrame(loop);
+  };
+  window.claygenView = { ok: true, clips: gltf.animations.map((c) => c.name), joints: markers.length, bones: bones ? bones.bones.length : 0 };
+  requestAnimationFrame(loop);
+} catch (e) { window.claygenView = { error: String(e && e.stack || e) }; $('info').textContent = `This model couldn't load: ${e.message || e}`; }
+</script>
+</body></html>

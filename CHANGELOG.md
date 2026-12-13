@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.13.10
+
+- Bending limbs (#2): `part.bend({ bones: 3 })` makes a part curve like a clay puppet's wire armature.
+  A pose bends it evenly (`bend: [x, y, z]`: a tail's sway) or bone by bone (`bend: [[...], ...]`: an
+  elbow); parts and attach points on it follow; the clay blends smoothly along it with no crease. Baked
+  as a skinned mesh; models that don't bend come out byte for byte as before.
+- `claygen view <name>` (#3): look at a model in your browser, on this computer only: orbit it, play
+  each clip on twos, and show its joints (pivots, attach points and bones).
+- `claygen sprites <name>` (for gamegen#63): clay sprites for 2D games. Each clip becomes a strip of
+  transparent frames from one angle (side, three-quarter or top), in 1, 4 or 8 directions, with a soft
+  contact shadow and one feet anchor for every clip, and a JSON describing them.
+- Scenes copy repeated models with `SkeletonUtils.clone`, so bending models copy correctly.
+
 ## v2026.12.13.9
 
 The rest of #14's lessons for scenes (#16):

@@ -6,7 +6,7 @@
 
 import { sd, op, onSurface, noise3, boxes } from './shapes.js';
 import { sculptPiece } from './sculpt.js';
-import { Part, piece, bead, sampleClip, walkCycle, ease } from './puppet.js';
+import { Part, piece, bead, sampleClip, walkCycle, ease, bendOf } from './puppet.js';
 import { GlbBuilder, hexToLinear, minMax, quat } from './glb.js';
 
 // A piece named so it can be found in the model file: its seed, colour and the centre of its bounds.
@@ -132,22 +132,71 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     if (m.glow != null) mat.emissiveFactor = hexToLinear(m.glow).map((v) => v * Math.min(1, m.glowStrength ?? 1));
     J.materials.push(mat); matIndex.set(key, J.materials.length - 1); return J.materials.length - 1;
   };
+  // Bending parts: a chain of bones from the pivot to the far end, in the part's own frame (its vertices are
+  // already relative to its pivot), and each vertex weighted to the two bones nearest it by distance.
+  const bendInfo = new Map(), childBone = new Map();
+  for (const p of parts) {
+    if (!p.bendBones) continue;
+    let far = [0, 1e-6, 0], fd = 0;
+    for (const { g } of meshes.get(p)) for (let i = 0; i < g.positions.length; i += 3) {
+      const d = Math.hypot(g.positions[i], g.positions[i + 1], g.positions[i + 2]);
+      if (d > fd) { fd = d; far = [g.positions[i], g.positions[i + 1], g.positions[i + 2]]; }
+    }
+    if (!(fd > 0)) { warnings.push(`${p.name}: a bending part needs pieces`); continue; }
+    const N = p.bendBones, seg = fd / N, dir = far.map((v) => v / fd);
+    bendInfo.set(p, { N, seg, dir, joints: Array.from({ length: N }, (_, i) => dir.map((v) => v * seg * i)), boneNodes: [] });
+  }
+  const boneOf = (b, at) => Math.max(0, Math.min(b.N - 1, Math.floor((at[0] * b.dir[0] + at[1] * b.dir[1] + at[2] * b.dir[2]) / b.seg)));
+  // Each point blends its own bone with the joint on its side of the segment's middle: half and half at a
+  // joint, all its own bone at the middle, so the clay bends smoothly with no crease anywhere along it.
+  const skinOf = (b, pos) => {
+    const n = pos.length / 3, joints = new Uint8Array(n * 4), weights = new Float32Array(n * 4), L = b.seg * b.N;
+    for (let v = 0; v < n; v++) {
+      const t = Math.max(0, Math.min(L - 1e-9, pos[v * 3] * b.dir[0] + pos[v * 3 + 1] * b.dir[1] + pos[v * 3 + 2] * b.dir[2]));
+      const i = Math.min(b.N - 1, Math.floor(t / b.seg)), u = t / b.seg - i;
+      const other = u < 0.5 ? i - 1 : i + 1;
+      const w2 = other >= 0 && other < b.N ? (u < 0.5 ? 0.5 - u : u - 0.5) : 0;
+      joints[v * 4] = i; joints[v * 4 + 1] = Math.max(0, Math.min(b.N - 1, other));
+      weights[v * 4] = 1 - w2; weights[v * 4 + 1] = w2;
+    }
+    return { joints, weights };
+  };
   J.nodes.push({ name, scale: [scale, scale, scale], children: [] });
   const nodeOf = new Map(), clayNodeOf = new Map();
+  const sub3 = (a, c) => [a[0] - c[0], a[1] - c[1], a[2] - c[2]];
   for (const p of parts) {
-    const node = { name: p.socket ? p.name : p.name, translation: local(p), rotation: quat(p.turn), children: [] };
+    // A part on a bending one hangs from the bone its pivot falls in, so it follows the bend (a hand, a tail tip).
+    const bp = p.parent && bendInfo.get(p.parent);
+    let translation = local(p), parentNode = p.parent ? nodeOf.get(p.parent) : 0;
+    if (bp) { const k = boneOf(bp, local(p)); childBone.set(p, bp.joints[k]); translation = sub3(local(p), bp.joints[k]); parentNode = bp.boneNodes[k]; }
+    const node = { name: p.name, translation, rotation: quat(p.turn), children: [] };
     J.nodes.push(node); const ni = J.nodes.length - 1; nodeOf.set(p, ni);
-    (p.parent ? J.nodes[nodeOf.get(p.parent)] : J.nodes[0]).children.push(ni);
+    J.nodes[parentNode].children.push(ni);
+    const b = bendInfo.get(p);
+    if (b) for (let i = 0; i < b.N; i++) {
+      J.nodes.push({ name: `${p.name}.bone${i}`, translation: i ? b.dir.map((v) => v * b.seg) : [0, 0, 0], children: [] });
+      const bi = J.nodes.length - 1; b.boneNodes.push(bi);
+      J.nodes[i ? b.boneNodes[i - 1] : ni].children.push(bi);
+    }
     const list = meshes.get(p);
     if (list.length) {
       const prims = list.map(({ g, material: m }) => {
         const { min, max } = minMax(g.positions);
         const attributes = { POSITION: B.accessor(g.positions, 'VEC3', { target: 34962, min, max }), NORMAL: B.accessor(g.normals, 'VEC3', { target: 34962 }) };
         if (g.colors) attributes.COLOR_0 = B.accessor(g.colors, 'VEC3', { target: 34962 });
+        if (b) { const sk = skinOf(b, g.positions); attributes.JOINTS_0 = B.accessor(sk.joints, 'VEC4', { target: 34962 }); attributes.WEIGHTS_0 = B.accessor(sk.weights, 'VEC4', { target: 34962 }); }
         return { attributes, indices: B.accessor(g.indices, 'SCALAR', { target: 34963 }), material: material(m) };
       });
       J.meshes.push({ name: p.name, primitives: prims });
-      J.nodes.push({ name: `${p.name}.clay`, mesh: J.meshes.length - 1 });
+      const meshNode = { name: `${p.name}.clay`, mesh: J.meshes.length - 1 };
+      if (b) {
+        // Inverse bind matrices: each bone's rest offset from the pivot, undone (column-major).
+        const ibm = new Float32Array(b.N * 16);
+        b.joints.forEach((j, i) => ibm.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -j[0], -j[1], -j[2], 1], i * 16));
+        (J.skins ||= []).push({ name: p.name, joints: [...b.boneNodes], inverseBindMatrices: B.accessor(ibm, 'MAT4') });
+        meshNode.skin = J.skins.length - 1;
+      }
+      J.nodes.push(meshNode);
       clayNodeOf.set(p, J.nodes.length - 1); node.children.push(J.nodes.length - 1);
     }
   }
@@ -160,6 +209,9 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     if (!Array.isArray(clip.keys) || clip.keys.length < 2) throw new Error(`clip ${cname} needs at least two keys`);
     for (const k of clip.keys) for (const part of Object.keys(k[1] === 'rest' ? {} : poses[k[1]] || {})) {
       if (!parts.some((p) => p.name === part)) warnings.push(`pose ${k[1]} names a part that doesn't exist: ${part}`);
+      const bendIn = poses[k[1]]?.[part]?.bend, owner = parts.find((p) => p.name === part);
+      if (bendIn && owner && !owner.bendBones) warnings.push(`pose ${k[1]} bends ${part}, which can't bend: make it with .bend({ bones })`);
+      if (bendIn && owner?.bendBones && Array.isArray(bendIn[0]) && bendIn.length > owner.bendBones) warnings.push(`pose ${k[1]} gives ${part} ${bendIn.length} bends, but it has ${owner.bendBones} bones`);
     }
     const frames = sampleClip(clip, poses);
     // A loop gets a closing key equal to its first frame, so its length is whole frames and its last
@@ -178,7 +230,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
       for (const { pose } of frames) {
         const me = pose[p.name] || {}, par = p.parent ? pose[p.parent.name] || {} : {};
         const ps = par.squash ?? 1, sx = 1 / Math.sqrt(ps);
-        const base = local(p), mv = me.move || [0, 0, 0];
+        const base = childBone.has(p) ? sub3(local(p), childBone.get(p)) : local(p), mv = me.move || [0, 0, 0];
         t.push(base[0] * sx + mv[0], base[1] * ps + mv[1], base[2] * sx + mv[2]);
         const turn = me.turn || [0, 0, 0];
         r.push(...quat([p.turn[0] + turn[0], p.turn[1] + turn[1], p.turn[2] + turn[2]]));
@@ -186,7 +238,19 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
       }
       add(nodeOf.get(p), 'translation', t, 'VEC3');
       add(nodeOf.get(p), 'rotation', r, 'VEC4');
-      if (clayNodeOf.has(p)) add(clayNodeOf.get(p), 'scale', s, 'VEC3');
+      const b = bendInfo.get(p);
+      if (clayNodeOf.has(p) && !b) add(clayNodeOf.get(p), 'scale', s, 'VEC3');
+      if (b) {
+        if (frames.some(({ pose }) => (pose[p.name]?.squash ?? 1) !== 1)) warnings.push(`clip ${cname}: ${p.name} bends, so it can't squash`);
+        for (let i = 0; i < b.N; i++) {
+          const rb = [];
+          for (const { pose } of frames) {
+            const { even, per } = bendOf(pose[p.name]), pi = per[i] || [0, 0, 0];
+            rb.push(...quat([even[0] / b.N + pi[0], even[1] / b.N + pi[1], even[2] / b.N + pi[2]]));
+          }
+          add(b.boneNodes[i], 'rotation', rb, 'VEC4');
+        }
+      }
     }
     J.animations.push({ name: cname, channels, samplers, extras: { loop: !!clip.loop, fps: clip.fps || 12, frames: clip.loop ? frames.length - 1 : frames.length } });
     const shown = clip.loop ? frames.length - 1 : frames.length;

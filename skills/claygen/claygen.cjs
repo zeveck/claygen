@@ -25,6 +25,10 @@ Commands
   render <name|file.glb>  A still (--still <frame>) or a loop (--loop, needs ffmpeg) on the set
   inspect <name|file.glb> Size, parts, triangles, clips (instant)
   kit <folder>            Copy the runtime kit and three.js into a game or page
+  sprites <name|file.glb> Clay sprites for 2D games: each clip as a strip of transparent frames from one
+                          angle, with a JSON of frame size and feet anchor
+  view <name|file.glb>    Look at a model in your browser: orbit, play its clips, show its joints
+                          (on this computer only, until you stop it)
   scene <scene.js>        Put models made with make into a whole scene: a folder with an interactive
                           page, a still, a looping WebP and a motion check (see references/scenes.md)
 
@@ -36,11 +40,12 @@ Options
   --draft             Same as --detail 0.5
   --no-preview        Skip the preview sheet (no browser)
   --reference <file>  A concept picture to show beside the views (default: the model's meta.reference)
-  --clips <a,b>       Clips for preview and render
+  --clips <a,b>       Clips for preview, render and sprites
   --clip <name>       The clip for render
   --still <frame>     render: one frame (default 0)
   --loop              render: every frame of --clip as an animated WebP (needs ffmpeg)
-  --size <s>          render: small, sd, wide, hd, square or WxH (default small; scene: wide)
+  --size <s>          render: small, sd, wide, hd, square or WxH (default small; scene: wide);
+                      sprites: a frame's height in pixels (default 256)
   --light <preset>    studio, morning, golden, overcast, night, cozy-night, morning-kitchen or rainy-day
   --turn <radians>    render: turn the model (default -0.45, three-quarter)
   --out <file>        render: where to write (default <folder>/renders/...); scene: the folder
@@ -48,6 +53,10 @@ Options
   --seconds <n>       scene: the loop's length (default: one every clip fits into evenly)
   --embed             scene: models as .glb.json text files, for hosts that won't serve .glb
   --no-render         scene: write the folder only (no browser)
+  --port <n>          view: the port to serve on (default 8738)
+  --angle <a>         sprites: side, three-quarter or top (default side)
+  --dirs <n>          sprites: directions it faces, 1 (right; mirror it for left), 4 or 8 (default 1)
+  --no-shadow         sprites: no soft contact shadow under the feet
   --dry-run           Say what would happen, without sculpting or opening a browser
   --version, --help
 
@@ -60,8 +69,8 @@ const emit = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
 
 function parseArgs(argv) {
   const opts = { _: [] };
-  const flags = new Set(["draft", "no-preview", "loop", "dry-run", "version", "help", "embed", "no-render"]);
-  const valued = new Set(["dir", "name", "height", "detail", "reference", "clips", "clip", "still", "size", "light", "turn", "out", "seconds"]);
+  const flags = new Set(["draft", "no-preview", "loop", "dry-run", "version", "help", "embed", "no-render", "no-shadow"]);
+  const valued = new Set(["dir", "name", "height", "detail", "reference", "clips", "clip", "still", "size", "light", "turn", "out", "seconds", "port", "angle", "dirs"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { opts._.push(a); continue; }
@@ -123,7 +132,7 @@ function resolveTarget(opts, target) {
 // --- The browser (playwright-cli) ---------------------------------------------------------------
 
 // Serve root (the skill folder, or a scene's folder) and a few named files, to this computer only.
-function serve(files, root = SKILL_DIR) {
+function serve(files, root = SKILL_DIR, port = 0) {
   const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".glb": "model/gltf-binary", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
   const server = http.createServer((req, res) => {
     const host = String(req.headers.host || "").replace(/:\d+$/, "");
@@ -141,7 +150,7 @@ function serve(files, root = SKILL_DIR) {
       res.end(data);
     });
   });
-  return new Promise((ok, fail) => { server.once("error", fail); server.listen(0, "127.0.0.1", () => ok(server)); });
+  return new Promise((ok, fail) => { server.once("error", fail); server.listen(port, "127.0.0.1", () => ok(server)); });
 }
 
 function playwright(args, cwd, timeout = 120000) {
@@ -444,16 +453,67 @@ async function cmdScene(opts) {
   return { success: true, ...plan, triangles: rec.triangles, unit: rec.unit, setMotion, msPerLoopFrame: msPerFrame, warnings: rec.warnings, notes: rec.notes, open, private: rec.private, creditsUsed: 0 };
 }
 
+// --- Sprites -------------------------------------------------------------------------------------
+
+async function cmdSprites(opts) {
+  const t = resolveTarget(opts, opts._[1]);
+  const angle = opts.angle || "side", dirs = opts.dirs != null ? Number(opts.dirs) : 1, size = opts.size != null ? Number(opts.size) : 256;
+  if (!["side", "three-quarter", "top"].includes(angle)) throw new ClaygenError("--angle is side, three-quarter or top.");
+  if (![1, 4, 8].includes(dirs)) throw new ClaygenError("--dirs is 1, 4 or 8.");
+  if (!(Number.isInteger(size) && size >= 32 && size <= 1024)) throw new ClaygenError("--size for sprites is a frame height in pixels, 32 to 1024.");
+  const out = path.resolve(opts.out || path.join(t.dir, "sprites"));
+  const light = opts.light || (t.info && t.info.look && t.info.look.light) || "studio";
+  const q = `glb=/model.glb&angle=${angle}&dirs=${dirs}&size=${size}&shadow=${opts["no-shadow"] ? 0 : 1}&light=${encodeURIComponent(light)}${opts.clips ? `&clips=${encodeURIComponent(opts.clips)}` : ""}`;
+  if (opts["dry-run"]) return { success: true, dryRun: true, glb: t.file, out, angle, dirs, size, shadow: !opts["no-shadow"] };
+  const files = {}, sheets = {};
+  let bytes = 0;
+  const state = await inBrowser(`viewer/sprites.html?${q}`, { "/model.glb": t.file }, "claygenSprites", { work: async (value, st) => {
+    fs.mkdirSync(out, { recursive: true });
+    for (const c of st.clips) for (const d of st.dirs) {
+      const file = `${t.name}-${c.name}${dirs > 1 ? `-${d}` : ""}.png`;
+      const data = String(await value(`__sprites.strip(${JSON.stringify(c.name)}, ${JSON.stringify(d)})`, 300000));
+      const buf = Buffer.from(data.split(",")[1] || "", "base64");
+      fs.writeFileSync(path.join(out, file), buf); bytes += buf.length;
+      (files[c.name] ||= {})[d] = file;
+      say(`  ${file}`);
+    }
+  } });
+  for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, files: files[c.name] };
+  const record = { name: t.name, claygenVersion: VERSION, angle, frame: state.frame, anchor: state.anchor, directions: state.dirs,
+    mirror: dirs === 1 ? "The strips face right; flip them for left (the light flips with them)." : null, shadow: !opts["no-shadow"], clips: sheets, bytes };
+  fs.writeFileSync(path.join(out, `${t.name}.json`), `${JSON.stringify(record, null, 2)}\n`);
+  return { success: true, out, json: path.join(out, `${t.name}.json`), frame: state.frame, anchor: state.anchor, directions: state.dirs, clips: Object.keys(sheets), bytes, kb: Math.round(bytes / 1024) };
+}
+
+// --- View ----------------------------------------------------------------------------------------
+
+async function cmdView(opts) {
+  const t = resolveTarget(opts, opts._[1]);
+  const port = opts.port != null ? Number(opts.port) : 8738;
+  if (!(Number.isInteger(port) && port > 0 && port < 65536)) throw new ClaygenError("--port must be a port number.");
+  const light = opts.light || (t.info && t.info.look && t.info.look.light) || "studio";
+  const url = `http://127.0.0.1:${port}/viewer/view.html?glb=/model.glb&light=${encodeURIComponent(light)}`;
+  if (opts["dry-run"]) return { success: true, dryRun: true, glb: t.file, url };
+  const server = await serve({ "/model.glb": t.file }, SKILL_DIR, port).catch((e) => {
+    throw new ClaygenError(e.code === "EADDRINUSE" ? `Port ${port} is busy: choose another with --port.` : String(e.message || e));
+  });
+  emit({ success: true, glb: t.file, url, note: "Open the address in your browser. It's served to this computer only; press Ctrl-C to stop." });
+  say(`claygen: viewing ${t.name} at ${url} (Ctrl-C to stop)`);
+  await new Promise((done) => { const stop = () => { server.close(); done(); }; process.once("SIGINT", stop); process.once("SIGTERM", stop); });
+  return null;
+}
+
 async function main() {
   let opts;
   try { opts = parseArgs(process.argv.slice(2)); } catch (e) { emit({ success: false, error: e.message }); process.exitCode = 1; return; }
   if (opts.version) { emit({ success: true, version: VERSION }); return; }
   const cmd = opts._[0];
   if (!cmd || opts.help || cmd === "help") { process.stdout.write(`${HELP}\n`); return; }
-  const commands = { make: cmdMake, preview: cmdPreview, render: cmdRender, inspect: cmdInspect, kit: cmdKit, scene: cmdScene };
+  const commands = { make: cmdMake, preview: cmdPreview, render: cmdRender, inspect: cmdInspect, kit: cmdKit, scene: cmdScene, view: cmdView, sprites: cmdSprites };
   try {
     if (!commands[cmd]) throw new ClaygenError(`Unknown command: ${cmd}. Run --help for the list.`);
-    emit(await commands[cmd](opts));
+    const out = await commands[cmd](opts);
+    if (out) emit(out);
   } catch (e) {
     emit({ success: false, error: e instanceof ClaygenError ? e.message : String(e && e.stack || e) });
     process.exitCode = 1;

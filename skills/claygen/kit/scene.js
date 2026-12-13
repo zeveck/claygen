@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { applyClay, clay, clayUnit, clayShadow, claySet, setupRenderer, seekClip, boil, frame as fit, flicker } from './clay.js';
 import { clayLens } from './lens.js';
 import { checkScene, placementOrder, loopFrames, loopSeams, seeded, orbitLimits, regionStats, refOf, hostOf } from './scene-plan.js';
@@ -142,7 +143,7 @@ export async function buildScene({ mod, load, onProgress = null, phone = false, 
   // Place each model: sized to its height, turned, then put on, in or against what it names.
   for (const s of placementOrder(specs)) {
     const gltf = gltfs[s.model], info = have[s.model];
-    const inst = used.has(s.model) ? gltf.scene.clone(true) : gltf.scene; used.add(s.model);
+    const inst = used.has(s.model) ? SkeletonUtils.clone(gltf.scene) : gltf.scene; used.add(s.model);   // keeps bending limbs' bones
     const w = new THREE.Group(); w.name = s.id; w.add(inst);
     const k = ((s.height ?? info.height) / info.height) * s.scale;
     w.rotation.y = s.turn ?? 0;

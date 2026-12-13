@@ -102,6 +102,8 @@ Look at the frames, not the code.
 | `render <name or file.glb>` | A still (`--still <frame>`) or a loop (`--loop --clip <name>`, needs ffmpeg) on the set |
 | `inspect <name or file.glb>` | Size, parts, triangles, clips (instant) |
 | `kit <folder>` | Copy the runtime kit and three.js into a game or page |
+| `sprites <name or file.glb>` | Clay sprites for a 2D game: each clip as a strip of transparent frames from one angle (`--angle`, `--dirs`, `--size`, `--clips`, `--no-shadow`), with a JSON of frame size and feet anchor; see `references/runtime.md` |
+| `view <name or file.glb>` | An interactive viewer in the browser, on this computer only, until stopped: orbit, play each clip, show the joints (`--port`). Start it in the background and tell the person its address; stop it when they're done |
 | `scene <scene.js>` | Place models in a scene: a folder with the page, `renders/still.png`, `loop.webp`, `loop-sheet.png` and `claygen-scene.json` (see `references/scenes.md`) |
 
 | Option | Meaning |
@@ -124,6 +126,10 @@ Look at the frames, not the code.
 | `--seconds <n>` | `scene`: the loop's length (default: one every clip fits evenly) |
 | `--embed` | `scene`: models as `.glb.json` text, for hosts that won't serve `.glb` (Claude artifacts) |
 | `--no-render` | `scene`: write the folder only, without a browser |
+| `--port <n>` | `view`: the port (default 8738) |
+| `--angle <a>` | `sprites`: `side`, `three-quarter` or `top` (default `side`) |
+| `--dirs <n>` | `sprites`: 1 (facing right; mirror for left), 4 or 8 directions (default 1) |
+| `--no-shadow` | `sprites`: leave out the soft contact shadow |
 | `--dry-run` | Say what would happen, without sculpting or opening a browser |
 
 Previews and renders need `playwright-cli` (`npm install -g @playwright/cli`, then

@@ -33,6 +33,11 @@ export function build({ sd, op, piece, bead, root, onSurface, walkCycle, ease })
   head. A piece added to the body stays behind when the head turns.
 - Name parts so a game can find them: `body`, `head`, `armL`, `armR`, `legL`, `legR`, `tail`.
   Left and right are the character's own (its left is +X, since it faces +Z).
+- `part.bend({ bones: 3 })` makes a part bend like a puppet's wire armature (a tail, a trunk, an arm
+  with an elbow): a chain of bones from its pivot to its far end, each point of its clay weighted to
+  the bones nearest it. Put the part's pivot at one end (a shoulder, the base of a tail): the bones run
+  from there to its far end. Parts and attach points on it follow the bend. A bending part can't squash. See
+  puppets.md for posing it.
 - `part.attach(name, at)` adds an empty attach point. Use `RightHand` and `LeftHand` (the names
   meshgen's rigs use, so a game's held-item code works for both) and `HeadTop` for hats.
 

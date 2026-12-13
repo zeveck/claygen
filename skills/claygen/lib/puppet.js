@@ -19,6 +19,13 @@ export class Part {
   }
   add(...pieces) { for (const p of pieces) { if (!p || !p.kind) throw new Error(`${this.name}.add: not a piece`); this.pieces.push(p); } return this; }
   part(name, opts = {}) { const p = new Part(name, { ...opts, parent: this }); this.children.push(p); return p; }
+  // A part that bends, like a clay puppet's wire armature: a chain of `bones` along it, from its pivot to its
+  // far end. Poses bend it with `bend: [x, y, z]` (spread evenly along the chain: a curve, like a tail) or
+  // `bend: [[x, y, z], ...]` (one turn per bone, from the pivot out: an elbow). A bending part can't squash.
+  bend({ bones = 3 } = {}) {
+    if (!(Number.isInteger(bones) && bones >= 2 && bones <= 8)) throw new Error(`${this.name}.bend: bones is 2 to 8`);
+    this.bendBones = bones; return this;
+  }
   // An empty attach point (a hand, the top of the head) for a game to hang things on.
   attach(name, at) { const p = this.part(name, { at }); p.socket = true; return p; }
   all() { return [this, ...this.children.flatMap((c) => c.all())]; }
@@ -61,8 +68,22 @@ function mix(a, b, t) {
     const pa = a[name] || {}, pb = b[name] || {};
     const v3 = (x, y) => [0, 1, 2].map((i) => (x?.[i] || 0) + ((y?.[i] || 0) - (x?.[i] || 0)) * t);
     out[name] = { turn: v3(pa.turn, pb.turn), move: v3(pa.move, pb.move), squash: (pa.squash ?? 1) + ((pb.squash ?? 1) - (pa.squash ?? 1)) * t };
+    // A bend, evenly spread or per bone, blended the same way.
+    const ea = bendOf(pa), eb = bendOf(pb);
+    if (pa.bend || pb.bend || pa.bendEven || pb.bendEven) {
+      out[name].bendEven = v3(ea.even, eb.even);
+      out[name].bendPer = Array.from({ length: Math.max(ea.per.length, eb.per.length) }, (_, i) => v3(ea.per[i], eb.per[i]));
+    }
   }
   return out;
+}
+
+// A pose's bend as { even: [x, y, z], per: [[x, y, z], ...] }, from `bend` (either form) or a blend of them.
+export function bendOf(me = {}) {
+  if (me.bendEven || me.bendPer) return { even: me.bendEven || [0, 0, 0], per: me.bendPer || [] };
+  const b = me.bend;
+  if (!b) return { even: [0, 0, 0], per: [] };
+  return Array.isArray(b[0]) ? { even: [0, 0, 0], per: b } : { even: b, per: [] };
 }
 
 // Every frame of a clip, sampled at its fps (12 is on twos), ready to be written as STEP keys.

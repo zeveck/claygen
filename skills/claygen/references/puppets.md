@@ -25,6 +25,23 @@ poses: {
   body, give them the same squash (`legL: { squash: s }, legR: { squash: s }`), or the feet sink
   through the floor.
 
+## Bending
+
+A part made with `part.bend({ bones: 3 })` curves instead of turning stiffly at one joint:
+
+```js
+poses: {
+  swish: { tail: { bend: [0, 0.9, 0] } },                      // spread along the chain: a curve
+  reach: { armL: { bend: [[0, 0, 0.2], [0, 0, 1.1], [0, 0, 0]] } },  // one turn per bone: an elbow
+}
+```
+
+- `bend: [x, y, z]` is spread evenly along the chain, so a tail sways as one smooth curve.
+- `bend: [[x, y, z], ...]` turns each bone by its own amount, from the pivot out: bend the middle bone
+  for an elbow or a knee.
+- A bend adds to the part's own `turn`, and blends between keys like everything else, on twos.
+- A bending part can't squash; squash its parent instead.
+
 ## Clips
 
 ```js
