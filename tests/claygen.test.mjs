@@ -868,3 +868,33 @@ test('every command and option is in the help, SKILL.md and the README', () => {
   for (const r of skill.match(/references\/[a-z-]+\.md/g)) assert.ok(fs.existsSync(path.join(SKILL, r)), r);
   assert.ok(skill.match(/^argument-hint: (.*)$/m)[1].length <= 110);
 });
+
+test('docs for 2D sprites: the side a sprite shows, which way turns go, floating anchors, feet, skins (#22)', async () => {
+  const { quat } = await import(pathToFileURL(path.join(SKILL, 'lib/glb.js')).href);
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+  // op.rotate*: a point at +y on the shape lands at +z after +x (the shape is inside where it was turned to).
+  const ball = (x, y, z) => sd.sphere(x, y, z, 0.1);
+  assert.ok(op.rotateX(ball(0, 1, 0), Math.PI / 2)(0, 0, 1) < 0, 'rotateX + tips +y toward +z');
+  assert.ok(op.rotateY(ball(0, 0, 1), Math.PI / 2)(1, 0, 0) < 0, 'rotateY + turns +z toward +x');
+  assert.ok(op.rotateZ(ball(0, 1, 0), Math.PI / 2)(-1, 0, 0) < 0, 'rotateZ + leans +y toward -x');
+  // A part's turn: the same sense, Euler XYZ (three.js's order: Z, then Y, then X about the parent's axes).
+  const q = quat([0.3, 0, 0]); near(q[0], Math.sin(0.15)); near(q[3], Math.cos(0.15));
+  const turnVec = ([x, y, z, w], v) => { // rotate v by quaternion
+    const ix = w * v[0] + y * v[2] - z * v[1], iy = w * v[1] + z * v[0] - x * v[2], iz = w * v[2] + x * v[1] - y * v[0], iw = -x * v[0] - y * v[1] - z * v[2];
+    return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x];
+  };
+  const r = turnVec(quat([Math.PI / 2, Math.PI / 2, 0]), [0, 0, 1]); // Z, then Y: +z -> +x, then X leaves +x
+  near(r[0], 1); near(r[1], 0); near(r[2], 0);
+  const md = fs.readFileSync(path.join(SKILL, 'references/modelling.md'), 'utf8');
+  assert.match(md, /\*\*Which way turns go\.\*\*/);
+  assert.match(md, /turns about Z first, then Y, then X/);
+  assert.match(md, /at\s+least about 0\.011 thick/);
+  assert.match(fs.readFileSync(path.join(SKILL, 'references/puppets.md'), 'utf8'), /\*\*Feet as their own parts\.\*\*/);
+  // The side a sprite shows: facing right is a +PI/2 turn seen from +Z (the model's -X side); the sheet's side is -PI/2.
+  assert.match(fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8'), /1: \[\['right', Math\.PI \/ 2\]\]/);
+  assert.match(fs.readFileSync(path.join(SKILL, 'viewer/sheet.html'), 'utf8'), /\['side', -Math\.PI \/ 2\]/);
+  const rt = fs.readFileSync(path.join(SKILL, 'references/runtime.md'), 'utf8');
+  assert.match(rt, /\*\*Which side a sprite shows\.\*\*/);
+  assert.match(rt, /character's own right side \(−X\)/);
+  assert.match(rt, /\*\*A floating model\*\*/);
+});

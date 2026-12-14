@@ -16,7 +16,8 @@ poses: {
 }
 ```
 
-- `turn: [x, y, z]` radians, added to the part's rest turn, about its pivot.
+- `turn: [x, y, z]` radians, added to the part's rest turn, about its pivot. Which way each one
+  goes, and in what order: "Which way turns go" in modelling.md (+x swings a hanging leg back).
 - `move: [x, y, z]` in its parent's space.
 - `squash: s` keeps volume: below 1 squashes wide, above 1 stretches thin, about the part's pivot
   (so give a body its pivot at the feet). It squashes the part's own clay only; its children move
@@ -83,6 +84,19 @@ return { poses: { ...walk.poses, crouch: ... }, clips: { walk: walk.clip, ... } 
 
 Legs need their own parts with pivots at the hips for this; a body sculpted in one piece with its
 legs can still hop, wave, nod and breathe.
+
+**Feet as their own parts.** A foot sculpted into its leg piece turns with the leg, so as the leg
+swings it rolls from heel to toe and the point touching the floor slides. For a walk that has to
+keep its feet planted (a 2D game's sprites stepped by distance), give each foot its own part, a
+child of its leg with its pivot at the ankle, and turn it back against the leg's swing in each pose,
+so the sole stays flat. With `walkCycle`'s default legs and swing (0.45), and parts named `footL` and
+`footR` (a pose naming a part the model doesn't have only gets a warning, and does nothing):
+
+```js
+for (const [name, s] of [['walk-a', 1], ['walk-b', -1]]) {
+  Object.assign(walk.poses[name], { footL: { turn: [-s * 0.45, 0, 0] }, footR: { turn: [s * 0.45, 0, 0] } });
+}
+```
 
 ## Checking clips
 

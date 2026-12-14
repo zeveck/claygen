@@ -38,6 +38,16 @@ export function build({ sd, op, piece, bead, root, onSurface, walkCycle, ease })
   head. A piece added to the body stays behind when the head turns.
 - Name parts so a game can find them: `body`, `head`, `armL`, `armR`, `legL`, `legR`, `tail`.
   Left and right are the character's own (its left is +X, since it faces +Z).
+- **Which way turns go.** Every turn in claygen (`turn: [x, y, z]` on a part or in a pose,
+  `op.rotateX/Y/Z`) is in radians and right-handed: a positive angle turns counterclockwise as seen
+  from the positive end of its axis. For a character facing +Z, upright on y:
+  - **+x** tips its top forward, toward its face (a nod, a bow); a hanging arm or leg swings back.
+  - **+y** turns its face toward its own left (+X).
+  - **+z** leans its top toward its own right (−X); its left arm, hanging, lifts out to the side.
+
+  A part's `[x, y, z]` turns about Z first, then Y, then X, each about its parent's axes (three.js's
+  XYZ order), so with more than one, the x turn is applied last. `op.rotateX/Y/Z` turn a shape about
+  the model's origin, not a part's pivot; nested, the inner one turns first.
 - `part.bend({ bones: 3 })` makes a part bend like a puppet's wire armature (a tail, a trunk, an arm
   with an elbow): a chain of bones from its pivot to its far end, each point of its clay weighted to
   the bones nearest it. Put the part's pivot at one end (a shoulder, the base of a tail): the bones run
@@ -123,7 +133,9 @@ eyes, brows, nostrils and speckles exactly on a face. Floating details cost a ro
 
 1. **Blend width.** Keep k under a quarter of the thinner part, or the thin part melts away.
 2. **Patches are skins** made from the base piece's own shape (`op.skin(torso, region, 0.02 to 0.04)`),
-   as their own piece in their own colour. A half-buried ellipsoid shows lumpy edges.
+   as their own piece in their own colour. A half-buried ellipsoid shows lumpy edges. Keep them at
+   least about 0.011 thick: one at 0.007 showed whole in drafts but only in patches at full detail,
+   with the same piece detail (0.011 fixed it). Check thin skins at full detail, not only in a draft.
 3. **Real joins are separate pieces** pressed together with a slight overlap: head on body, arms on
    shoulders. Blending everything into one piece gives a blob with no structure.
 4. **Detail is cells per unit, and triangles grow with its square.** For a game model (under 30,000

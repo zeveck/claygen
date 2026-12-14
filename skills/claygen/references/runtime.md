@@ -179,17 +179,27 @@ node ${CLAUDE_SKILL_DIR}/claygen.cjs sprites hero --clips idle,walk,jump --angle
 Each clip becomes a strip of frames (`<name>-<clip>.png`, or `<name>-<clip>-<direction>.png` with
 `--dirs 4` or `8`) on a transparent background, on twos, with the clay's boil and the set's light in
 them. `<name>.json` gives the frame size, the model's height in pixels (`heightPx`), the anchor (the
-feet, in pixels from a frame's top left, the same for every clip and direction), and each clip's frames,
+feet: the floor point under the model's origin, in pixels from a frame's top left, the same for every
+clip and direction), and each clip's frames,
 fps and whether it loops. A model with no
 clips gives one still (a prop, a piece of scenery).
 
 - `--angle`: `side` (nearly level, for side-scrollers), `three-quarter` or `top` (for top-down games).
 - `--dirs 1` faces right; a side-scroller flips it for left (the light flips with it, which is rarely
   noticed). `--dirs 4` is front, right, back and left; `8` adds the diagonals.
+- **Which side a sprite shows.** Facing right, a sprite shows the character's own right side (−X):
+  the camera is at −X looking along +X, with its face (+Z) to the screen's right. The preview sheet's
+  `side` view is the other side (+X, facing left). So something on one side only (a bow on one ear,
+  a label, a patch) goes on −X to show in a side-scroller, and a head turned toward the sprite
+  camera looks turned away on the sheet: check the sprite itself, not the sheet.
 - The frame fits every pose of every clip, so how much of it the model fills depends on its clips (arms
   raised in a jump leave room above the head). To draw a cast at their own heights, scale each sprite by
   its JSON's `heightPx` (the pixels its height in meters, `height`, takes in a frame): on screen,
   `scale = height * pixelsPerMeter / heightPx`, the same `pixelsPerMeter` for the whole cast.
+- **A floating model** (`meta.floats`: a bee, a bird) has its anchor at the floor point under it too.
+  Model one with its bottom near the floor (y = 0) and the anchor is its bottom, a handy point to
+  place it by. One modelled up in the air gets an anchor below its frame (`anchor[1]` larger than the
+  frame's height), and its shadow falls on the floor out of the frame: give it `--no-shadow`.
 - `--size` is a frame's height in pixels: 256 stays crisp on phones at a typical sprite size; draw
   sprites at no more than that size on screen. The JSON says the strips' total bytes.
 - A sprite is lit like the preview sheet's front views, whichever way it faces, so its colours match

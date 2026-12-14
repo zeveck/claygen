@@ -1,5 +1,19 @@
 # Changelog
 
+## v2026.12.14
+
+Docs for 2D sprites and props, from four sculptors making a 2D clay game's cast (#22):
+
+- Which side a sprite shows: facing right, the character's own right side; the preview sheet's side
+  view is the other side, so one-sided details go on −X, and a sprite should be checked itself.
+- Which way turns go: `turn` and `op.rotateX/Y/Z` are right-handed, what +x, +y and +z do to a
+  character facing +Z, and the order (Z, then Y, then X).
+- A floating model's anchor is the floor point under it: model a flier with its bottom near the
+  floor, or its anchor falls below the frame.
+- Feet as their own parts at the ankle, turned back against the leg, so a walk's feet stay flat
+  instead of rolling heel to toe.
+- Thin skins (under about 0.011) can show only in patches at full detail.
+
 ## v2026.12.13.16
 
 - A sprite's frame is measured from the model's own points as posed, seen through the camera, instead of
