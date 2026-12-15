@@ -6,10 +6,11 @@
 // Clay sprites for 2D games: each clip's frames (on twos, the boil baked in, the set's light) on a
 // transparent background, from a fixed angle, through an orthographic camera, so a sprite is the same size
 // wherever it is. One frame box for every clip and direction, so the feet stay at one anchor point.
-// ?glb=/model.glb&clips=a,b&angle=side|three-quarter|top&dirs=1|4|8&size=256&shadow=1&light=studio
+// ?glb=/model.glb&clips=a,b&angle=side|three-quarter|top&dirs=1|4|8&size=256&shadow=1&light=studio&attach=RightHand,Hat
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyClay, claySet, setupRenderer, boil, seekClip } from '../kit/clay.js';
+import { pixelOf, fromAnchor } from './sprite-points.js';
 const q = new URLSearchParams(location.search);
 const res = {};
 const run = async () => {
@@ -68,13 +69,20 @@ try {
     a.play(); seekClip(mixer, a, f / (clip.userData?.fps || 12) + 1e-4);
   };
   const list = clips.length ? clips : [null];   // a model with no clips: one still
+  // Attach points (a hand, an opening's edges): named by claygen.cjs from the model's claygen.json, or, for
+  // a lone .glb, its empty nodes (as the viewer finds them).
+  const names = q.has('attach') ? q.get('attach').split(',').filter(Boolean) : (() => { const n = []; gltf.scene.traverse((o) => {
+    if (!o.isMesh && !o.isBone && o !== gltf.scene && o.parent !== gltf.scene && !/\.clay$/.test(o.name) && !o.children.length) n.push(o.name); }); return n; })();
+  const points = names.map((n) => [n, gltf.scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) || gltf.scene.getObjectByName(n)]).filter(([, o]) => o);
+  const seen = {};   // seen[clip][name][dir]: each frame's point in the camera's view
 
   // One box over every frame of every clip and direction, in the camera's view, with a margin. It's measured
   // from the model's own points as posed (bent limbs included), seen through the camera: a box taken in the
   // world and then turned to the camera is looser, most for a long or deep model, and wastes the frame.
   const vb = new THREE.Box3(), v = new THREE.Vector3(), inv = camera.matrixWorldInverse, m = new THREE.Matrix4();
-  for (const [, turn] of DIRS) for (const clip of list) for (let f = 0; f < framesOf(clip); f++) {
+  for (const [dir, turn] of DIRS) for (const clip of list) for (let f = 0; f < framesOf(clip); f++) {
     holder.rotation.y = turn; pose(clip, f); scene.updateMatrixWorld(true);
+    for (const [n, o] of points) ((((seen[clip ? clip.name : 'still'] ||= {})[n] ||= {})[dir] ||= [])[f] = o.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
     holder.traverse((o) => {
       if (!o.isMesh || !o.visible || !o.geometry?.attributes?.position) return;
       m.multiplyMatrices(inv, o.matrixWorld);
@@ -89,7 +97,7 @@ try {
   renderer.setSize(W * ss, H * ss, false);
   // Where the feet are (the origin on the floor), in pixels from the frame's top left.
   const feet = new THREE.Vector3(0, 0, 0).applyMatrix4(inv);
-  const anchor = [Math.round((feet.x - left) / (right - left) * W), Math.round((top - feet.y) / (top - bottom) * H)];
+  const anchor = pixelOf([feet.x, feet.y], { left, right, top, bottom }, [W, H]).map(Math.round);
 
   const out = document.createElement('canvas'), c2 = out.getContext('2d'), gl = renderer.getContext(), px = new Uint8Array(W * ss * H * ss * 4);
   // One frame: averaged over 2x2 pixels in premultiplied form, then un-premultiplied, so edges carry no dark fringe.
@@ -120,6 +128,10 @@ try {
   res.height = height; res.heightPx = Math.round(H / (top - bottom));
   res.ok = true; res.frame = [W, H]; res.anchor = anchor; res.dirs = DIRS.map((d) => d[0]);
   res.clips = list.map((c) => c ? { name: c.name, frames: framesOf(c), fps: c.userData?.fps || 12, loop: !!c.userData?.loop } : { name: 'still', frames: 1, fps: 12, loop: false });
+  // Each attach point in pixels from the anchor, per clip, point, direction and frame, as the strips are laid out.
+  res.attach = {};
+  for (const [cn, byName] of Object.entries(seen)) for (const [n, byDir] of Object.entries(byName)) for (const [d, vs] of Object.entries(byDir))
+    ((res.attach[cn] ||= {})[n] ||= {})[d] = vs.map((p) => fromAnchor(pixelOf([p.x, p.y], { left, right, top, bottom }, [W, H]), anchor));
 } catch (e) { res.error = String(e.stack || e); }
 window.claygenSprites = res;
 };

@@ -849,6 +849,24 @@ test('CLI sprites: options are checked, a dry run says what it would write (game
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('sprites: attach points in pixels from the anchor, per clip, direction and frame (#24)', async () => {
+  const { pixelOf, fromAnchor } = await import(pathToFileURL(path.join(SKILL, 'viewer/sprite-points.js')).href);
+  const box = { left: -0.5, right: 0.5, top: 1.1, bottom: -0.1 }, frame = [100, 120];
+  const anchor = pixelOf([0, 0], box, frame).map(Math.round);
+  assert.deepEqual(anchor, [50, 110], 'the feet: the floor point under the origin');
+  assert.deepEqual(pixelOf([-0.5, 1.1], box, frame), [0, 0], 'the box\'s top left is the frame\'s');
+  assert.deepEqual(fromAnchor(pixelOf([0.25, 0.5], box, frame), anchor), [25, -50], 'right of and above the feet: +dx, -dy');
+  const page = fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8');
+  assert.match(page, /import \{ pixelOf, fromAnchor \} from '\.\/sprite-points\.js'/);
+  assert.match(page, /const anchor = pixelOf\(\[feet\.x, feet\.y\]/, 'points and the anchor use one projection');
+  assert.match(page, /o\.getWorldPosition\(new THREE\.Vector3\(\)\)\.applyMatrix4\(inv\)/, 'measured as posed, for each frame and direction');
+  const src = fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8');
+  assert.match(src, /t\.info\.parts\.filter\(\(p\) => p\.attach\)/, 'the attach points come from claygen.json');
+  assert.match(src, /state\.attach && state\.attach\[c\.name\] \? \{ attach: state\.attach\[c\.name\] \} : \{\}/, 'a model with none writes nothing new');
+  const rt = fs.readFileSync(path.join(SKILL, 'references/runtime.md'), 'utf8');
+  assert.match(rt, /\*\*Attach points\*\*/); assert.match(rt, /uses `-dx`/);
+});
+
 test('release files agree', () => {
   const plugin = JSON.parse(fs.readFileSync(path.join(ROOT, 'skills/.claude-plugin/plugin.json'), 'utf8'));
   const top = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').match(/^## v(\S+)/m);

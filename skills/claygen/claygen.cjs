@@ -485,7 +485,9 @@ async function cmdSprites(opts) {
   if (!(Number.isInteger(size) && size >= 32 && size <= 1024)) throw new ClaygenError("--size for sprites is a frame height in pixels, 32 to 1024.");
   const out = path.resolve(opts.out || path.join(t.dir, "sprites"));
   const light = opts.light || (t.info && t.info.look && t.info.look.light) || "studio";
-  const q = `glb=/model.glb&angle=${angle}&dirs=${dirs}&size=${size}&shadow=${opts["no-shadow"] ? 0 : 1}&light=${encodeURIComponent(light)}${opts.clips ? `&clips=${encodeURIComponent(opts.clips)}` : ""}`;
+  // Attach points come from the model's claygen.json; a lone .glb without one has its empty nodes found in the page.
+  const attach = t.info && Array.isArray(t.info.parts) ? t.info.parts.filter((p) => p.attach).map((p) => p.name) : null;
+  const q = `glb=/model.glb&angle=${angle}&dirs=${dirs}&size=${size}&shadow=${opts["no-shadow"] ? 0 : 1}&light=${encodeURIComponent(light)}${opts.clips ? `&clips=${encodeURIComponent(opts.clips)}` : ""}${attach ? `&attach=${encodeURIComponent(attach.join(","))}` : ""}`;
   if (opts["dry-run"]) return { success: true, dryRun: true, glb: t.file, out, angle, dirs, size, shadow: !opts["no-shadow"] };
   const files = {}, sheets = {};
   let bytes = 0;
@@ -500,7 +502,7 @@ async function cmdSprites(opts) {
       say(`  ${file}`);
     }
   } });
-  for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, files: files[c.name] };
+  for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, files: files[c.name], ...(state.attach && state.attach[c.name] ? { attach: state.attach[c.name] } : {}) };
   const record = { name: t.name, claygenVersion: VERSION, angle, frame: state.frame, anchor: state.anchor, height: state.height, heightPx: state.heightPx,
     directions: state.dirs,
     mirror: dirs === 1 ? "The strips face right; flip them for left (the light flips with them)." : null, shadow: !opts["no-shadow"], clips: sheets, bytes };

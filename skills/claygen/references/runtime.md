@@ -184,6 +184,13 @@ clip and direction), and each clip's frames,
 fps and whether it loops. A model with no
 clips gives one still (a prop, a piece of scenery).
 
+**Attach points** (`part.attach(name, at)`: a hand, the top of the head, two corners of an opening) are
+written under each clip, in pixels from the anchor (+x right, +y down), one per frame as the strip is
+laid out: `"attach": { "RightHand": { "right": [[dx, dy], ...] } }`, keyed by direction. A point on
+the far side of the model is given too, though it's hidden, and one set off the surface (above
+the hair) can lie outside the frame. A side-scroller that flips a `--dirs 1`
+strip for left uses `-dx`. A model with no attach points writes none.
+
 - `--angle`: `side` (nearly level, for side-scrollers), `three-quarter` or `top` (for top-down games).
 - `--dirs 1` faces right; a side-scroller flips it for left (the light flips with it, which is rarely
   noticed). `--dirs 4` is front, right, back and left; `8` adds the diagonals.

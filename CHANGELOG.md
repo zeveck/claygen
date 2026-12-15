@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.15
+
+- Sprites know where a model's attach points are: `claygen sprites` writes each one (a hand, the top of
+  the head) into the sprite JSON, in pixels from the anchor, for every frame of every clip and
+  direction, so a 2D game can put a held prop in a paw without measuring it by hand (#24; found adding
+  held items to a 2D clay platformer).
+
 ## v2026.12.14
 
 Docs for 2D sprites and props, from four sculptors making a 2D clay game's cast (#22):
