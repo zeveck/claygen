@@ -857,7 +857,7 @@ test('sprites: attach points in pixels from the anchor, per clip, direction and 
   assert.deepEqual(pixelOf([-0.5, 1.1], box, frame), [0, 0], 'the box\'s top left is the frame\'s');
   assert.deepEqual(fromAnchor(pixelOf([0.25, 0.5], box, frame), anchor), [25, -50], 'right of and above the feet: +dx, -dy');
   const page = fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8');
-  assert.match(page, /import \{ pixelOf, fromAnchor \} from '\.\/sprite-points\.js'/);
+  assert.match(page, /import \{ pixelOf, fromAnchor, .*\} from '\.\/sprite-points\.js'/);
   assert.match(page, /const anchor = pixelOf\(\[feet\.x, feet\.y\]/, 'points and the anchor use one projection');
   assert.match(page, /o\.getWorldPosition\(new THREE\.Vector3\(\)\)\.applyMatrix4\(inv\)/, 'measured as posed, for each frame and direction');
   const src = fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8');
@@ -865,6 +865,77 @@ test('sprites: attach points in pixels from the anchor, per clip, direction and 
   assert.match(src, /state\.attach && state\.attach\[c\.name\] \? \{ attach: state\.attach\[c\.name\] \} : \{\}/, 'a model with none writes nothing new');
   const rt = fs.readFileSync(path.join(SKILL, 'references/runtime.md'), 'utf8');
   assert.match(rt, /\*\*Attach points\*\*/); assert.match(rt, /uses `-dx`/);
+});
+
+test('sprites: the box round what shows, per clip and direction (#23)', async () => {
+  const { opaqueBox, bothBoxes } = await import(pathToFileURL(path.join(SKILL, 'viewer/sprite-points.js')).href);
+  const W = 8, H = 6, data = new Uint8ClampedArray(W * H * 4), put = (x, y, a) => { data[(y * W + x) * 4 + 3] = a; };
+  assert.equal(opaqueBox(data, W, H), null, 'nothing shows');
+  put(2, 1, 255); put(5, 4, 200); put(0, 5, 82); put(7, 0, 120); // the last two: a shadow, a faint edge
+  assert.deepEqual(opaqueBox(data, W, H), [2, 1, 6, 5], 'x1 and y1 are just past the last pixel');
+  put(7, 5, 255); assert.deepEqual(opaqueBox(data, W, H), [2, 1, 8, 6], 'up to the frame\'s edge');
+  assert.deepEqual(bothBoxes([2, 1, 6, 5], [1, 3, 4, 6]), [1, 1, 6, 6]);
+  assert.deepEqual([bothBoxes(null, [1, 2, 3, 4]), bothBoxes([1, 2, 3, 4], null), bothBoxes(null, null)], [[1, 2, 3, 4], [1, 2, 3, 4], null]);
+  const page = fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8');
+  assert.match(page, /opacity: 0\.32/, 'the shadow is a third solid, under the half that counts');
+  assert.match(page, /opaque = bothBoxes\(opaque, shoot\(clip, f, turn, f \* W\)\)/, 'over every frame of the strip');
+  const src = fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8');
+  assert.match(src, /opaque: Object\.values\(opaque\[c\.name\]\)\.reduce\(bothBoxes, null\)/, 'over every direction');
+  assert.match(src, /dirs > 1 \? \{ opaqueByDirection: opaque\[c\.name\] \}/);
+});
+
+test('sd.cylinder lies along x or z when asked (#23)', () => {
+  const up = sd.cylinder(0.1, 0.2, 0.3, 0.1, 0.4, 0.02), z = sd.cylinder(0.1, 0.2, 0.3, 0.1, 0.4, 0.02, 'z'), x = sd.cylinder(0.1, 0.2, 0.3, 0.1, 0.4, 0.02, 'x');
+  const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} vs ${b}`));
+  for (const [a, b] of [[0, 0], [0.05, 0.39], [0.12, 0.1], [0.02, 0.5]]) {
+    const d = up(0.1 + a, 0.2 + b, 0.3); near([z(0.1 + a, 0.2, 0.3 + b), x(0.1 + b, 0.2 + a, 0.3)], [d, d]);
+  }
+  near(z.box, [0, 0.1, -0.1, 0.2, 0.3, 0.7]); near(x.box, [-0.3, 0.1, 0.2, 0.5, 0.3, 0.4]);
+  assert.throws(() => sd.cylinder(0, 0, 0, 1, 1, 0.1, 'up'), /axis is/);
+});
+
+test('meters(): a prop written at its real size is the same clay as one in puppet units (#23)', async () => {
+  // One prop twice: in puppet units with --height, and in meters (0.4 m to a unit), with every kind of length.
+  const make = (tk, k) => {
+    const { sd, op, piece, bead, root, onSurface, walkCycle } = tk, D = 1 / k;
+    const body = root.part('body', { at: [0, 0.1 * k, 0] });
+    const ball = sd.ellipsoid(0, 0.4 * k, 0, 0.3 * k, 0.4 * k, 0.3 * k);
+    body.add(piece(ball, 0xc6914c, { seed: 3, detail: 40 * D, floor: 0.06 * k }), piece(op.skin(ball, sd.sphere(0, 0.4 * k, 0.3 * k, 0.2 * k)), 0xdcbb88, { seed: 4, detail: 60 * D }),
+      piece(sd.cylinder(0, 0.85 * k, 0, 0.1 * k, 0.05 * k), 0x884422, { seed: 5 }), piece(sd.box(0, 0.95 * k, 0, 0.1 * k, 0.05 * k, 0.1 * k), 0x884422, { seed: 6 }),
+      bead(onSurface(ball, [0, 0.4 * k, 0], [0.2, 0.3, 1], 0.01 * k), 0.03 * k));
+    body.attach('Top', [0, k, 0]); body.volume('inside', [-0.1 * k, 0.2 * k, -0.1 * k, 0.1 * k, 0.5 * k, 0.1 * k]);
+    const walk = walkCycle({ legs: ['body', 'body'], arms: ['body', 'body'] });
+    return { poses: { ...walk.poses, up: { body: { move: [0, 0.2 * k, 0], turn: [0.1, 0, 0] } } }, clips: { walk: walk.clip, hop: { loop: true, keys: [[0, 'rest'], [3, 'up'], [6, 'rest']] } } };
+  };
+  const units = await bake({ build: (tk) => make(tk, 1) }, { name: 'x' });
+  const meters = await bake({ build: (tk) => make(tk.meters(0.4), 0.4) }, { name: 'x' });
+  const a = readGlb(units.glb), b = readGlb(meters.glb);
+  assert.deepEqual(b.json.nodes[0].scale, [0.4, 0.4, 0.4], 'it bakes at its real size');
+  assert.equal(meters.info.triangles, units.info.triangles, 'the same detail over the whole');
+  const near = (x, y, what) => { assert.equal(x.length, y.length, what); x.forEach((v, i) => assert.ok(Math.abs(v - y[i]) < 1e-4, `${what}: ${v} vs ${y[i]}`)); };
+  near([meters.info.size.width, meters.info.size.height, meters.info.size.depth], [units.info.size.width, units.info.size.height, units.info.size.depth].map((v) => v * 0.4), 'size');
+  a.json.meshes.forEach((m, i) => m.primitives.forEach((p, j) => {
+    const q = b.json.meshes[i].primitives[j], A = a.json.accessors[p.attributes.POSITION], B = b.json.accessors[q.attributes.POSITION];
+    near(B.min, A.min, `mesh ${i}.${j} min`); near(B.max, A.max, `mesh ${i}.${j} max`);
+  }));
+  a.json.nodes.slice(1).forEach((n, i) => { if (n.translation) near(b.json.nodes[i + 1].translation, n.translation, n.name); });
+  // Everything else in the file too: colours, normals, and every clip's moves and turns.
+  const numbers = (g, i) => {
+    const c = g.json.accessors[i], v = g.json.bufferViews[c.bufferView], T = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[c.componentType];
+    const n = c.count * { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[c.type], at = (v.byteOffset || 0) + (c.byteOffset || 0);
+    return [...new T(g.bin.buffer.slice(g.bin.byteOffset + at, g.bin.byteOffset + at + n * T.BYTES_PER_ELEMENT))];
+  };
+  assert.ok(a.json.animations.length === 2 && b.json.accessors.length === a.json.accessors.length);
+  a.json.accessors.forEach((c, i) => near(numbers(b, i), numbers(a, i), `accessor ${i}`));
+  near(b.json.scenes[0].extras.claygen.volumes.inside.box, a.json.scenes[0].extras.claygen.volumes.inside.box, 'volume');
+  assert.deepEqual(meters.info.parts.find((p) => p.name === 'Top').pivot, [0, 0.4, 0], 'the record is in meters');
+  // Told to be another height, it is; two sizes, or none, are refused.
+  assert.ok(Math.abs((await bake({ build: (tk) => make(tk.meters(0.4), 0.4) }, { height: 1 })).info.height - 1) < 1e-3);
+  for (const first of [1.5, 1]) await assert.rejects(bake({ build: (tk) => { tk.meters(first); tk.meters(0.2); return {}; } }), /called twice/);
+  // Warnings speak in meters: a 10 cm ball whose underside is 15 cm up.
+  const high = await bake({ build: (tk) => { const m = tk.meters(0.2); m.root.part('ball').add(m.piece(m.sd.sphere(0, 0.2, 0, 0.05), 0x884422, { detail: 300, lumps: 0, dents: 0 })); return {}; } });
+  assert.match(high.info.warnings.join('; '), /it floats 0\.1(4|5)\d above the floor/);
+  await assert.rejects(bake({ build: (tk) => { tk.meters(); return {}; } }), /how big the model is/);
 });
 
 test('release files agree', () => {

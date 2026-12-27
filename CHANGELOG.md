@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.27
+
+Sprite bounds, and props in meters ([#23](https://github.com/zeveck/claygen/issues/23)):
+
+- **Sprites say what shows.** The JSON gives each clip's `opaque: [x0, y0, x1, y1]`, the box round what's
+  drawn in a frame, so a game can lay ground pieces side by side without measuring the pictures. With
+  several directions, `opaqueByDirection` has each one's own.
+- **Write a prop at its real size.** `meters(size)` gives a toolkit where every length is in meters and
+  `detail` is cells per meter, so one number is the same fineness on a log and on a mat.
+- **Cylinders can lie down:** `sd.cylinder(..., r, 'z')` or `'x'`.
+
+Models you already have come out exactly the same.
+
 ## v2026.12.15
 
 - Sprites know where a model's attach points are: `claygen sprites` writes each one (a hand, the top of

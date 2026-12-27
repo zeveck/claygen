@@ -44,11 +44,17 @@ export const sd = {
   // A ring lying flat in xz.
   torus: (cx, cy, cz, R, r) => box((x, y, z) => Math.hypot(Math.hypot(x - cx, z - cz) - R, y - cy) - r, around(cx, cy, cz, R + r, r, R + r)),
 
-  // A rounded cylinder standing on y.
-  cylinder: (cx, cy, cz, radius, halfHeight, r = 0.02) => box((x, y, z) => {
-    const dx = Math.hypot(x - cx, z - cz) - radius + r, dy = Math.abs(y - cy) - halfHeight + r;
-    return Math.min(Math.max(dx, dy), 0) + Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) - r;
-  }, around(cx, cy, cz, radius, halfHeight, radius)),
+  // A rounded cylinder standing on y, or lying along x or z (axis): a log, a rolling pin, an axle.
+  cylinder: (cx, cy, cz, radius, halfHeight, r = 0.02, axis = 'y') => {
+    if (!['x', 'y', 'z'].includes(axis)) throw new Error(`sd.cylinder: axis is 'x', 'y' or 'z', not ${axis}`);
+    const puck = (across, along) => {
+      const dx = across - radius + r, dy = Math.abs(along) - halfHeight + r;
+      return Math.min(Math.max(dx, dy), 0) + Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) - r;
+    };
+    if (axis === 'x') return box((x, y, z) => puck(Math.hypot(y - cy, z - cz), x - cx), around(cx, cy, cz, halfHeight, radius, radius));
+    if (axis === 'z') return box((x, y, z) => puck(Math.hypot(x - cx, y - cy), z - cz), around(cx, cy, cz, radius, radius, halfHeight));
+    return box((x, y, z) => puck(Math.hypot(x - cx, z - cz), y - cy), around(cx, cy, cz, radius, halfHeight, radius));
+  },
 
   // A rounded cone from its base at cy, radius rb, up h to a tip of radius rt.
   cone: (cx, cy, cz, rb, rt, h) => sd.capsule([cx, cy + rb * 0.5, cz], [cx, cy + h - rt, cz], rb, rt),
@@ -160,15 +166,18 @@ export function handmade(f, { seed = 1, size = 0.35, amount = 0.012, dents = 0, 
 
 // Where a ray from `from` (inside f, such as the middle of a head) going out along `dir` leaves the
 // surface, pushed `sink` back into it: for seating eyes, brows, nostrils and speckles exactly on a
-// face instead of guessing their depth.
-export function onSurface(f, from, dir, sink = 0) {
+// face instead of guessing their depth. step: how far out it looks first.
+export function onSurface(f, from, dir, sink = 0, step = 0.01) {
   if (!(f(...from) < 0)) throw new Error(`onSurface: start inside the shape (the point ${from.join(', ')} is outside)`);
   const l = Math.hypot(...dir), d = dir.map((v) => v / l), at = (t) => f(from[0] + d[0] * t, from[1] + d[1] * t, from[2] + d[2] * t);
-  let lo = 0, hi = 0.01;
+  let lo = 0, hi = step;
   while (at(hi) < 0 && hi < 100) { lo = hi; hi *= 1.5; }
   for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (at(m) < 0) lo = m; else hi = m; }
   const t = (lo + hi) / 2 - sink;
   return [0, 1, 2].map((k) => from[k] + d[k] * t);
 }
+
+// A shape written in another unit (size of ours to one of its own), seen in puppet units.
+export const inUnits = (f, size) => (size === 1 ? f : box((x, y, z) => f(x * size, y * size, z * size) / size, f.box.map((v) => v / size)));
 
 export const boxes = { pad, join, meet };

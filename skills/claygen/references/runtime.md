@@ -184,6 +184,15 @@ clip and direction), and each clip's frames,
 fps and whether it loops. A model with no
 clips gives one still (a prop, a piece of scenery).
 
+**What shows** (`opaque: [x0, y0, x1, y1]`, under each clip) is the box round what's really drawn, in a
+frame's pixels, over all the clip's frames: `x1 - x0` is the visible width. Use it to lay ground pieces side
+by side, and to stand things on them: from `side` the camera looks slightly down, so a piece's front edge
+is drawn a few pixels below the anchor. Overlap neighbouring pieces by about 1% of the width (3 or 4
+pixels): clay ends are lumpy, and the box touches only their farthest bump. Keep those ends flat, with
+nothing hanging over. The box leaves out the soft shadow, and counts glass and water only where they look at
+least half solid (a jar or a puddle does, a single pane doesn't); a model that's all thin glass gives `null`.
+With `--dirs 4` or `8` it covers every direction, and `opaqueByDirection` gives each one's own.
+
 **Attach points** (`part.attach(name, at)`: a hand, the top of the head, two corners of an opening) are
 written under each clip, in pixels from the anchor (+x right, +y down), one per frame as the strip is
 laid out: `"attach": { "RightHand": { "right": [[dx, dy], ...] } }`, keyed by direction. A point on

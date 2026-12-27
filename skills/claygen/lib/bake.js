@@ -4,14 +4,14 @@
 // with pivots), a "<part>.clay" child holding that part's meshes (so a squash scales only the
 // part's own clay, never its children), and clips as STEP animations sampled on twos.
 
-import { sd, op, onSurface, noise3, boxes } from './shapes.js';
+import { sd, op, onSurface, noise3, boxes, inUnits } from './shapes.js';
 import { sculptPiece } from './sculpt.js';
 import { Part, piece, bead, sampleClip, walkCycle, ease, bendOf } from './puppet.js';
 import { GlbBuilder, hexToLinear, minMax, quat } from './glb.js';
 
 // A piece named so it can be found in the model file: its seed, colour and the centre of its bounds.
-const pieceName = (pc) => {
-  const b = pc.shape.box, c = [0, 1, 2].map((k) => +((b[k] + b[k + 3]) / 2).toFixed(2));
+const pieceName = (pc, unit = 1) => {
+  const b = pc.shape.box, c = [0, 1, 2].map((k) => +((b[k] + b[k + 3]) / 2 * unit).toFixed(unit < 1 ? 3 : 2));
   return `piece seed ${pc.opts.seed ?? 1} (#${(pc.colour >>> 0).toString(16).padStart(6, '0')}, at ${c.join(', ')})`;
 };
 
@@ -31,12 +31,37 @@ function sphere(radius, w = 24, h = 16) {
   return { positions: new Float32Array(pos), normals: new Float32Array(nrm), colors: null, indices: new Uint16Array(idx) };
 }
 
+// The toolkit for a model written in meters. `size` is about how big the whole model is (its longest side):
+// it becomes one puppet unit, so lumps, dents and the clay's marks suit the model whatever its size, while
+// every length in the model file is its real one and `detail` is cells per meter. Shapes stay in meters
+// until a piece is made of them, so a shape a model file writes itself works too.
+function inMeters(kit, size) {
+  if (!(size > 0)) throw new Error('meters(size): give about how big the model is, in meters (its longest side)');
+  const { root } = kit;
+  if (root.metric && root.unit !== size) throw new Error('meters() was called twice with different sizes: call it once and use the toolkit it returns');
+  root.unit = size; root.metric = true;
+  return {
+    ...kit,
+    sd: { ...sd, box: (cx, cy, cz, hx, hy, hz, r = 0.02 * size) => sd.box(cx, cy, cz, hx, hy, hz, r),
+      cylinder: (cx, cy, cz, radius, halfHeight, r = 0.02 * size, axis = 'y') => sd.cylinder(cx, cy, cz, radius, halfHeight, r, axis) },
+    op: { ...op, skin: (base, region, thickness = 0.03 * size, k = 0.03 * size) => op.skin(base, region, thickness, k) },
+    onSurface: (f, from, dir, sink = 0) => onSurface(f, from, dir, sink, 0.01 * size),
+    piece: (shape, colour, opts = {}) => piece(inUnits(shape, size), colour, { ...opts,
+      ...(opts.detail != null ? { detail: opts.detail * size } : {}), ...(opts.floor != null ? { floor: opts.floor / size } : {}) }),
+    bead: (at, radius, colour, opts) => bead(at.map((v) => v / size), radius / size, colour, opts),
+    walkCycle: (o = {}) => walkCycle({ bob: 0.03 * size, ...o }),
+  };
+}
+const posesInUnits = (poses, unit) => (unit === 1 ? poses : Object.fromEntries(Object.entries(poses).map(([name, pose]) => [name,
+  Object.fromEntries(Object.entries(pose).map(([part, me]) => [part, me.move ? { ...me, move: me.move.map((v) => v / unit) } : me]))])));
+
 // Run a model module's build() and return its parts, poses and clips.
 export async function runModel(mod) {
   const root = new Part('root');
   const toolkit = { sd, op, onSurface, noise3, piece, bead, root, walkCycle, ease };
+  toolkit.meters = (size) => inMeters(toolkit, size);
   const out = (await mod.build(toolkit)) || {};
-  return { root, poses: out.poses || {}, clips: out.clips || {}, meta: mod.meta || {} };
+  return { root, poses: posesInUnits(out.poses || {}, root.unit), clips: out.clips || {}, meta: mod.meta || {} };
 }
 
 export async function bake(mod, { name, height = null, detailScale = 1, log = () => {} } = {}) {
@@ -65,7 +90,7 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
         const g = sculptPiece(pc.shape, { seed: o.seed ?? 1, lumps: clear(pc) ? 0 : o.lumps ?? 1, dents: clear(pc) ? 0 : o.dents ?? 2, detail, floor: o.floor === undefined ? null : o.floor, ao: clear(pc) ? 0 : o.ao ?? 1, others: clear(pc) ? [] : near });
         if (g.clipped) warnings.push(`${p.name}: a piece was cut off at the edge of its sculpting box`);
         // Glass is thin by design: it needs only 2 cells across (fewer leaves holes).
-        if (span / g.cell < (clear(pc) ? 2 : 4)) warnings.push(`${p.name}: ${pieceName(pc)} is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
+        if (span / g.cell < (clear(pc) ? 2 : 4)) warnings.push(`${p.name}: ${pieceName(pc, root.unit)} is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
         if (!g.positions.length) { warnings.push(`${p.name}: a piece came out empty`); continue; }
         list.push({ g, material: clear(pc) ? { kind: 'clay', colour: pc.colour, [o.glass ? 'glass' : 'water']: true } : { kind: 'clay', colour: pc.colour, ...CLAY_DEFAULTS, ...(o.material || {}) } });
       } else {
@@ -102,10 +127,11 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
     }
   }
   const tall = mx[1] - Math.max(mn[1], 0);
-  const scale = height ? height / tall : 1;
-  if (mn[1] < -0.05) warnings.push(`it reaches ${(-mn[1]).toFixed(2)} below the floor (y = 0)`);
+  const scale = height ? height / tall : root.unit;   // written in meters, a model is already its real size
+  const far = (v) => (v * root.unit).toFixed(root.unit < 1 ? 3 : 2);
+  if (mn[1] < -0.05) warnings.push(`it reaches ${far(-mn[1])} below the floor (y = 0)`);
   // A fish, a bird or a wreath floats by design: meta.floats says so.
-  if (mn[1] > 0.01 && !meta.floats) warnings.push(`it floats ${mn[1].toFixed(2)} above the floor (y = 0); if it's meant to (a fish, a bird, a wreath), say meta.floats: true`);
+  if (mn[1] > 0.01 && !meta.floats) warnings.push(`it floats ${far(mn[1])} above the floor (y = 0); if it's meant to (a fish, a bird, a wreath), say meta.floats: true`);
   if (triangles > 30000) warnings.push(`${triangles} triangles: over 30,000 is heavy for a phone; lower the detail`);
   // Eyes: props use beads too (baubles, berries, knobs, buttons). The eyes are the beads on a head, if
   // the model has one; with no head, a few beads may be eyes, but many are decoration. { eye: false }

@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyClay, claySet, setupRenderer, boil, seekClip } from '../kit/clay.js';
-import { pixelOf, fromAnchor } from './sprite-points.js';
+import { pixelOf, fromAnchor, opaqueBox, bothBoxes } from './sprite-points.js';
 const q = new URLSearchParams(location.search);
 const res = {};
 const run = async () => {
@@ -113,14 +113,17 @@ try {
       if (a > 0) { img.data[o] = Math.min(255, r * 255 / a); img.data[o + 1] = Math.min(255, g * 255 / a); img.data[o + 2] = Math.min(255, b * 255 / a); img.data[o + 3] = a / (ss * ss); }
     }
     c2.putImageData(img, x, 0);
+    return opaqueBox(img.data, W, H);
   };
   window.__sprites = {
-    // A strip: every frame of a clip (or the still), facing one way, side by side. Returns a PNG data URL.
+    // A strip: every frame of a clip (or the still), facing one way, side by side: a PNG data URL, and the
+    // box in a frame that holds what every frame of it shows.
     strip(name, dir) {
       const clip = name === 'still' ? null : clips.find((c) => c.name === name), turn = DIRS.find((d) => d[0] === dir)[1], n = framesOf(clip);
       out.width = W * n; out.height = H; c2.clearRect(0, 0, out.width, out.height);
-      for (let f = 0; f < n; f++) shoot(clip, f, turn, f * W);
-      return out.toDataURL('image/png');
+      let opaque = null;
+      for (let f = 0; f < n; f++) opaque = bothBoxes(opaque, shoot(clip, f, turn, f * W));
+      return { png: out.toDataURL('image/png'), opaque };
     },
   };
   // The model is 1 unit tall, so this is how many pixels its height takes: a game draws each sprite at

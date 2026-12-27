@@ -1,8 +1,31 @@
 # Modelling in clay
 
 A model file is a plain JavaScript module. It needs no imports: claygen passes `build()` everything
-it needs: `{ sd, op, piece, bead, root, onSurface, walkCycle, ease }`. Model in **puppet units**: about 1 unit tall, standing on y = 0, facing +Z (toward the
+it needs: `{ sd, op, piece, bead, root, onSurface, walkCycle, ease, meters }`. Model in **puppet units**: about 1 unit tall, standing on y = 0, facing +Z (toward the
 viewer). `--height` scales it to meters when it's baked.
+
+**Props in meters.** A log 1.5 m long or a 15 cm mat is easier to write at its real size. `meters(size)`
+gives a toolkit where every length is in meters; `size` is about how big the whole thing is, its longest
+side:
+
+```js
+export const meta = { name: 'log' };
+export function build({ meters }) {
+  const { sd, piece, root } = meters(1.5);
+  root.part('log').add(piece(sd.cylinder(0, 0.15, 0, 0.15, 0.75, 0.03, 'z'), 0x7a5230, { detail: 40, floor: 0 }));
+  return {};
+}
+```
+
+- It bakes at its real size, with no `--height` (one given still wins).
+- `detail` is cells per meter there, so the same number is the same fineness on every prop, big or
+  small. Left out, it's 64 cells over `size`.
+- `at`, `floor`, attach points, volumes, bead sizes and a pose's `move` are in meters too. Lumps, dents and
+  `material` mean what they always do: they follow `size`, so a small prop gets small thumbprints.
+- The other numbers on this page (the lessons, recipes and tables) are for puppet units. Here, multiply a
+  length by `size` and divide a `detail` by it: 40 to 60 becomes 30 to 40 on a 1.5 m log, and 270 to 400 on a
+  15 cm mat.
+- Call it once, first, and use only the toolkit it returns (pass that one to shared helpers).
 
 Several models can share a helper of your own (one body plan for a cast of upright animals, say): put
 it beside the model files, or in a folder below them, and import it (`import { biped } from
@@ -65,7 +88,7 @@ export function build({ sd, op, piece, bead, root, onSurface, walkCycle, ease })
 | `seed` | 1 | different per piece, so lumps and dents differ |
 | `lumps` | 1 | uneven pressure (0 none, 0.4 careful, 1.2 rough). Lower it on faces |
 | `dents` | 2 | thumb presses. 0 to 1 on a face: dents there look like damage |
-| `detail` | 64 | grid cells per unit. A part needs 4 or more cells across its thinnest width at the detail actually used (`--draft` halves it) |
+| `detail` | 64 | grid cells per unit (per meter in a `meters()` toolkit). A part needs 4 or more cells across its thinnest width at the detail actually used (`--draft` halves it) |
 | `floor` | null | the y it stands on (0 for anything on the ground), for contact shading |
 | `ao` | 1 | contact shading strength. About 0.6 keeps small ears from going muddy |
 | `material` | | the clay surface: `detail` (marks, 1 normal, 2 rough), `prints` (0..1), `scale` (marks per unit), `boil`, `shine` (0 chalky .. 1 smooth), `tint` (uneven colour), `wax` (glow at the edges), `glow` (a colour this piece gives off, for lamps, embers and windows) and `glowStrength` |
@@ -87,8 +110,9 @@ triangles for nothing. A fish tank is one model: glass walls (a box with a sligh
 inside them, gravel, and a volume for the water.
 
 **Volumes:** `part.volume('water', [x0, y0, z0, x1, y1, z1])` names a space in the model, in model space
-at rest, so a scene can put things in it (`in: 'tank.water'`). Use letters, digits, `-` and `_`. A scene
-can also stand things on any part or attach point (`on: 'dresser.Shelf'`).
+at rest, so a scene can put things in it (`in: 'tank.water'`). The bake's record and scenes give it in
+the model's own units (about 1 tall; `size` meters each in a `meters(size)` model). Use letters, digits,
+`-` and `_`. A scene can also stand things on any part or attach point (`on: 'dresser.Shelf'`).
 
 `meta.floats: true` says a model is meant to float (a fish, a bird, a hanging ornament, a wreath on a
 wall), so it isn't warned about floating above the floor.
@@ -104,7 +128,7 @@ Contact shading is baked across pieces: where a head presses on a body, both dar
 | `capsule(a, b, ra, rb = ra)` | a rolled coil from point a to b: limbs, beaks, horns, brows |
 | `box(cx, cy, cz, hx, hy, hz, r)` | rounded block (half sizes); keep r > 0 |
 | `torus(cx, cy, cz, R, r)` | ring lying flat |
-| `cylinder(cx, cy, cz, radius, halfHeight, r)` | rounded puck standing on y |
+| `cylinder(cx, cy, cz, radius, halfHeight, r = 0.02, axis = 'y')` | rounded puck standing on y, or lying along `'x'` or `'z'` (a log, an axle) |
 | `cone(cx, cy, cz, rb, rt, h)` | rounded cone: noses, spikes, tree tops |
 | `coil(points, r0, r1 = r0)` | a snake of clay along a path: tails, rims, handles, hair locks |
 | `spiral(cx, cy, cz, r0, r1, tube, gap = 0)` | a flat spiral of rolled clay lying on y, wound from r0 out to r1; turns are 2 x tube + gap apart. Cinnamon rolls, coiled mats; for a snail shell's stripe, stand it up with `rotateZ`/`rotateX`, stretch it with `scale`, and press it onto the shell with `skin` |

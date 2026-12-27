@@ -7,7 +7,8 @@
 
 export class Part {
   constructor(name, { at = [0, 0, 0], turn = [0, 0, 0], parent = null } = {}) {
-    this.name = name; this.at = at; this.turn = turn; this.parent = parent;
+    this.unit = parent ? parent.unit : 1;   // the model file's lengths, to a puppet unit: see meters() in bake.js
+    this.name = name; this.at = at.map((v) => v / this.unit); this.turn = turn; this.parent = parent;
     this.pieces = []; this.children = []; this.socket = false; this.volumes = {};
   }
   // A named space in the model (a tank's water, a box's inside), [x0, y0, z0, x1, y1, z1] in model space at
@@ -15,7 +16,7 @@ export class Part {
   volume(name, box) {
     if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error(`volume ${name}: use letters, digits, - and _ (no dots)`);
     if (!Array.isArray(box) || box.length !== 6 || box.some((v) => typeof v !== 'number')) throw new Error(`volume ${name}: give [x0, y0, z0, x1, y1, z1]`);
-    this.volumes[name] = box; return this;
+    this.volumes[name] = box.map((v) => v / this.unit); return this;
   }
   add(...pieces) { for (const p of pieces) { if (!p || !p.kind) throw new Error(`${this.name}.add: not a piece`); this.pieces.push(p); } return this; }
   part(name, opts = {}) { const p = new Part(name, { ...opts, parent: this }); this.children.push(p); return p; }

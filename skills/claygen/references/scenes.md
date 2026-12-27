@@ -74,7 +74,7 @@ export function tick({ t, frame, loop, models, set, random, flicker, snow }) {}
 | `at` | `[x, z]` standing on the floor, or `[x, y, z]`; with `on`, relative to what it stands on |
 | `turn` | turned about the vertical, in radians |
 | `on` | stand on that model: on its surface straight below, measured, not guessed. `'dresser.Shelf'` stands on that model's attach point (or a part's pivot) and hangs from it, so a cup in a hand moves with the hand; `at` then offsets it in that model's own units |
-| `in` | inside that model, with `at` in that model's own units (about 1 tall). `'tank.water'` puts it in that model's volume: its middle at the volume's middle if it floats (a fish), else on the volume's floor |
+| `in` | inside that model, with `at` in that model's own units (about 1 tall; for one written with `meters(size)`, a unit is `size` meters). `'tank.water'` puts it in that model's volume: its middle at the volume's middle if it floats (a fish), else on the volume's floor |
 | `beside` | `[id, 'left', 'right', 'front' or 'behind', gap]`: next to that model by their bounds (left and right as you look at the scene), at the same level, centred on it; the gap defaults to 0.02 m |
 | `against` | `'back'`: its back against the back wall |
 | `clip`, `offset` | the clip it plays, looping, and how many seconds into it it starts (stagger puppets). A .glb from another tool's clips are taken as loops |

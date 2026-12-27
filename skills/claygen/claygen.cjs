@@ -489,20 +489,24 @@ async function cmdSprites(opts) {
   const attach = t.info && Array.isArray(t.info.parts) ? t.info.parts.filter((p) => p.attach).map((p) => p.name) : null;
   const q = `glb=/model.glb&angle=${angle}&dirs=${dirs}&size=${size}&shadow=${opts["no-shadow"] ? 0 : 1}&light=${encodeURIComponent(light)}${opts.clips ? `&clips=${encodeURIComponent(opts.clips)}` : ""}${attach ? `&attach=${encodeURIComponent(attach.join(","))}` : ""}`;
   if (opts["dry-run"]) return { success: true, dryRun: true, glb: t.file, out, angle, dirs, size, shadow: !opts["no-shadow"] };
-  const files = {}, sheets = {};
+  const { bothBoxes } = await import(pathToFileURL(path.join(SKILL_DIR, "viewer", "sprite-points.js")).href);
+  const files = {}, sheets = {}, opaque = {};
   let bytes = 0;
   const state = await inBrowser(`viewer/sprites.html?${q}`, { "/model.glb": t.file }, "claygenSprites", { work: async (value, st) => {
     fs.mkdirSync(out, { recursive: true });
     for (const c of st.clips) for (const d of st.dirs) {
       const file = `${t.name}-${c.name}${dirs > 1 ? `-${d}` : ""}.png`;
-      const data = String(await value(`__sprites.strip(${JSON.stringify(c.name)}, ${JSON.stringify(d)})`, 300000));
-      const buf = Buffer.from(data.split(",")[1] || "", "base64");
+      const strip = await value(`__sprites.strip(${JSON.stringify(c.name)}, ${JSON.stringify(d)})`, 300000);
+      const buf = Buffer.from(String(strip.png).split(",")[1] || "", "base64");
       fs.writeFileSync(path.join(out, file), buf); bytes += buf.length;
-      (files[c.name] ||= {})[d] = file;
+      (files[c.name] ||= {})[d] = file; (opaque[c.name] ||= {})[d] = strip.opaque;
       say(`  ${file}`);
     }
   } });
-  for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, files: files[c.name], ...(state.attach && state.attach[c.name] ? { attach: state.attach[c.name] } : {}) };
+  for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, files: files[c.name],
+    // What shows, in a frame's pixels: every frame of the clip, all its directions; and each direction's own when there are several.
+    opaque: Object.values(opaque[c.name]).reduce(bothBoxes, null), ...(dirs > 1 ? { opaqueByDirection: opaque[c.name] } : {}),
+    ...(state.attach && state.attach[c.name] ? { attach: state.attach[c.name] } : {}) };
   const record = { name: t.name, claygenVersion: VERSION, angle, frame: state.frame, anchor: state.anchor, height: state.height, heightPx: state.heightPx,
     directions: state.dirs,
     mirror: dirs === 1 ? "The strips face right; flip them for left (the light flips with them)." : null, shadow: !opts["no-shadow"], clips: sheets, bytes };
