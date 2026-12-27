@@ -7,7 +7,7 @@
 <script type="module">
 // The preview sheet: front, three-quarter, side, back and a low view from near the floor on the set (with the height and a red
 // arrow on the floor pointing to the front, +Z), the reference picture if there is one, then four
-// frames of each clip. ?glb=/model.glb&ref=/reference.png&clips=a,b&tile=320&light=studio
+// frames of each clip, and the same four small from the side, facing right on a floor line, as `sprites` shows them. ?glb=/model.glb&ref=/reference.png&clips=a,b&tile=320&light=studio
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createStage } from '../kit/stage.js';
@@ -45,17 +45,19 @@ try {
   stage.scene.add(arrow);
   const fitView = () => stage.frame({ target: [0, 0.47, 0], dir: [0, 0.32, 1], width: Math.max(1.1, span * 1.15), height: 1.25 });
 
-  const grab = (fx, fy, label) => {
+  // A picture at fx, fy, `size` pixels a side (T or T / 2); line: how far down a floor line goes.
+  const grab = (fx, fy, label, size = T, line = null) => {
     stage.shoot(0);
     const gl = renderer.getContext(), W = T * ss, px = new Uint8Array(W * W * 4);
     gl.readPixels(0, 0, W, W, gl.RGBA, gl.UNSIGNED_BYTE, px);
-    const img = ctx.createImageData(T, T);
-    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+    const n = Math.round(W / size), img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       let r = 0, g = 0, b = 0;
-      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const o = ((W - 1 - (y * ss + j)) * W + (x * ss + i)) * 4; r += px[o]; g += px[o + 1]; b += px[o + 2]; }
-      const o = (y * T + x) * 4; img.data[o] = r / 4; img.data[o + 1] = g / 4; img.data[o + 2] = b / 4; img.data[o + 3] = 255;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const o = ((W - 1 - (y * n + j)) * W + (x * n + i)) * 4; r += px[o]; g += px[o + 1]; b += px[o + 2]; }
+      const o = (y * size + x) * 4, k = n * n; img.data[o] = r / k; img.data[o + 1] = g / k; img.data[o + 2] = b / k; img.data[o + 3] = 255;
     }
     ctx.putImageData(img, fx, fy + LABEL);
+    if (line != null) { ctx.fillStyle = 'rgba(210,56,42,0.75)'; ctx.fillRect(fx, fy + LABEL + Math.round(line * size), size, 1); }
     ctx.fillStyle = '#f3e6d4'; ctx.font = '14px sans-serif'; ctx.fillText(label, fx + 8, fy + 16);
   };
   const views = [['front', 0], ['three-quarter', -0.65], ['side', -Math.PI / 2], ['back', Math.PI]];
@@ -85,11 +87,14 @@ try {
     for (let f = 0; f < frames; f++) { seekClip(mixer, action, f / fps + 1e-4); top = Math.max(top, boundsNow(holder).max.y); }
     const k = Math.max(1, (top + 0.08) / 1.08);
     stage.frame({ target: [0, 0.47 * k, 0], dir: [0, 0.32, 1], width: Math.max(1.1, span * 1.15) * k, height: 1.25 * k });
-    for (let k = 0; k < 4; k++) {
-      const f = Math.round(k * (frames - 1) / 3);
-      seekClip(mixer, action, f / fps + 1e-4);
-      grab(k * T, (r + 1) * (T + LABEL), `${clip.name}  frame ${f}`);
-    }
+    const y = (r + 1) * (T + LABEL), four = [0, 1, 2, 3].map((k) => Math.round(k * (frames - 1) / 3));
+    four.forEach((f, k) => { seekClip(mixer, action, f / fps + 1e-4); grab(k * T, y, `${clip.name}  frame ${f}`); });
+    // The same frames from the side, where a pose that reads well three-quarter can lose its arms or its face.
+    const turn = holder.rotation.y; holder.rotation.y = Math.PI / 2;
+    stage.frame({ target: [0, 0.47 * k, 0], dir: [0, 0.12, 1], width: Math.max(1.1, span * 1.15) * k, height: 1.25 * k });
+    stage.camera.updateMatrixWorld(); const floor = (1 - new THREE.Vector3(0, 0, 0).project(stage.camera).y) / 2;
+    four.forEach((f, i) => { seekClip(mixer, action, f / fps + 1e-4); grab((4 + (i % 2) / 2) * T, y + Math.floor(i / 2) * T / 2, i ? '' : 'the same, from the side', T / 2, floor); });
+    holder.rotation.y = turn;
   });
   res.ok = true; res.width = sheet.width; res.height = sheet.height; res.clips = clips.map((c) => c.name);
 } catch (e) { res.error = String(e.stack || e); }

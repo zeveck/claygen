@@ -46,6 +46,7 @@ Options
   --loop              render: every frame of --clip as an animated WebP (needs ffmpeg)
   --size <s>          render: small, sd, wide, hd, square or WxH (default small; scene: wide);
                       sprites: a frame's height in pixels (default 256)
+  --height-px <n>     sprites: the model's own height in pixels, whatever room its clips need (instead of --size)
   --light <preset>    studio, morning, golden, overcast, night, cozy-night, morning-kitchen or rainy-day
   --turn <radians>    render: turn the model (default -0.45, three-quarter)
   --out <file>        render: where to write (default <folder>/renders/...); scene: the folder
@@ -70,7 +71,7 @@ const emit = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
 function parseArgs(argv) {
   const opts = { _: [] };
   const flags = new Set(["draft", "no-preview", "loop", "dry-run", "version", "help", "embed", "no-render", "no-shadow"]);
-  const valued = new Set(["dir", "name", "height", "detail", "reference", "clips", "clip", "still", "size", "light", "turn", "out", "seconds", "port", "angle", "dirs"]);
+  const valued = new Set(["dir", "name", "height", "detail", "reference", "clips", "clip", "still", "size", "light", "turn", "out", "seconds", "port", "angle", "dirs", "height-px"]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { opts._.push(a); continue; }
@@ -260,7 +261,7 @@ async function cmdMake(opts) {
 
   const { bake } = await import(libUrl("bake.js"));
   say(`claygen: sculpting ${folder}...`);
-  const { glb, info } = await bake(mod, { name: folder, height, detailScale, log: (m) => say(`  ${m}`) });
+  const { glb, info } = await bake(mod, { name: folder, height, detailScale, draft: !!opts.draft, log: (m) => say(`  ${m}`) });
   fs.mkdirSync(path.join(dir, "source"), { recursive: true });
   fs.writeFileSync(plan.glb, glb);
   fs.copyFileSync(abs, path.join(dir, "source", path.basename(abs)));
@@ -483,12 +484,15 @@ async function cmdSprites(opts) {
   if (!["side", "three-quarter", "top"].includes(angle)) throw new ClaygenError("--angle is side, three-quarter or top.");
   if (![1, 4, 8].includes(dirs)) throw new ClaygenError("--dirs is 1, 4 or 8.");
   if (!(Number.isInteger(size) && size >= 32 && size <= 1024)) throw new ClaygenError("--size for sprites is a frame height in pixels, 32 to 1024.");
+  const tall = opts["height-px"] != null ? Number(opts["height-px"]) : null;
+  if (tall != null && opts.size != null) throw new ClaygenError("Give --height-px (the model's height) or --size (the frame's), not both.");
+  if (tall != null && !(Number.isInteger(tall) && tall >= 16 && tall <= 1024)) throw new ClaygenError("--height-px is the model's height in pixels, 16 to 1024.");
   const out = path.resolve(opts.out || path.join(t.dir, "sprites"));
   const light = opts.light || (t.info && t.info.look && t.info.look.light) || "studio";
   // Attach points come from the model's claygen.json; a lone .glb without one has its empty nodes found in the page.
   const attach = t.info && Array.isArray(t.info.parts) ? t.info.parts.filter((p) => p.attach).map((p) => p.name) : null;
-  const q = `glb=/model.glb&angle=${angle}&dirs=${dirs}&size=${size}&shadow=${opts["no-shadow"] ? 0 : 1}&light=${encodeURIComponent(light)}${opts.clips ? `&clips=${encodeURIComponent(opts.clips)}` : ""}${attach ? `&attach=${encodeURIComponent(attach.join(","))}` : ""}`;
-  if (opts["dry-run"]) return { success: true, dryRun: true, glb: t.file, out, angle, dirs, size, shadow: !opts["no-shadow"] };
+  const q = `glb=/model.glb&angle=${angle}&dirs=${dirs}&size=${size}${tall ? `&heightPx=${tall}` : ""}&shadow=${opts["no-shadow"] ? 0 : 1}&light=${encodeURIComponent(light)}${opts.clips ? `&clips=${encodeURIComponent(opts.clips)}` : ""}${attach ? `&attach=${encodeURIComponent(attach.join(","))}` : ""}`;
+  if (opts["dry-run"]) return { success: true, dryRun: true, glb: t.file, out, angle, dirs, ...(tall ? { heightPx: tall } : { size }), shadow: !opts["no-shadow"] };
   const { bothBoxes } = await import(pathToFileURL(path.join(SKILL_DIR, "viewer", "sprite-points.js")).href);
   const files = {}, sheets = {}, opaque = {};
   let bytes = 0;
@@ -503,7 +507,7 @@ async function cmdSprites(opts) {
       say(`  ${file}`);
     }
   } });
-  for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, files: files[c.name],
+  for (const c of state.clips) sheets[c.name] = { frames: c.frames, fps: c.fps, loop: c.loop, ...(c.stride ? { stride: c.stride } : {}), files: files[c.name],
     // What shows, in a frame's pixels: every frame of the clip, all its directions; and each direction's own when there are several.
     opaque: Object.values(opaque[c.name]).reduce(bothBoxes, null), ...(dirs > 1 ? { opaqueByDirection: opaque[c.name] } : {}),
     ...(state.attach && state.attach[c.name] ? { attach: state.attach[c.name] } : {}) };

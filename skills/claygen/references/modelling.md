@@ -89,6 +89,7 @@ export function build({ sd, op, piece, bead, root, onSurface, walkCycle, ease })
 | `lumps` | 1 | uneven pressure (0 none, 0.4 careful, 1.2 rough). Lower it on faces |
 | `dents` | 2 | thumb presses. 0 to 1 on a face: dents there look like damage |
 | `detail` | 64 | grid cells per unit (per meter in a `meters()` toolkit). A part needs 4 or more cells across its thinnest width at the detail actually used (`--draft` halves it) |
+| `cells` | none | at least this many cells across its thickness, slanted or not, whatever `detail` comes to: `cells: 4` on a face line or a brow keeps it whole in a draft too, without a higher `detail` |
 | `floor` | null | the y it stands on (0 for anything on the ground), for contact shading |
 | `ao` | 1 | contact shading strength. About 0.6 keeps small ears from going muddy |
 | `material` | | the clay surface: `detail` (marks, 1 normal, 2 rough), `prints` (0..1), `scale` (marks per unit), `boil`, `shine` (0 chalky .. 1 smooth), `tint` (uneven colour), `wax` (glow at the edges), `glow` (a colour this piece gives off, for lamps, embers and windows) and `glowStrength` |
@@ -165,7 +166,8 @@ eyes, brows, nostrils and speckles exactly on a face. Floating details cost a ro
 4. **Detail is cells per unit, and triangles grow with its square.** For a game model (under 30,000
    triangles), big pieces at 40 to 60 look right; small details get more as their own pieces (a brow
    of radius 0.006 needs about 500). 110 to 130 on big pieces is only for close-up stills and renders,
-   and gives about 100,000 triangles.
+   and gives about 100,000 triangles. Over 30,000, the warning names the heaviest pieces and their counts, in
+   a draft too (what they'll come to at full detail): lower those first. Half the detail is a quarter of the triangles.
 5. **Flat bottoms.** Cut what stands on the floor flat at 0
    (`op.intersect(f, sd.box(0, 0.6, 0, 1, 0.6, 1, 0.001))`) and give it `floor: 0`.
 6. **Colours shift under the warm light:** a piece renders about 12% darker in red, 23% in green and

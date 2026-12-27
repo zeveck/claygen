@@ -189,6 +189,7 @@ models, the kit and three.js, `renders/still.png`, `renders/loop.webp`, and `cla
 | `--still <frame>` | Render one frame |
 | `--loop` | Render the whole move as a looping animation |
 | `--size <size>` | A render's size: `small`, `sd`, `wide`, `hd`, `square`, or width x height; for sprites, a frame's height in pixels |
+| `--height-px <n>` | How tall sprites draw the model itself, in pixels (instead of `--size`) |
 | `--light <light>` | `studio`, `morning`, `golden`, `overcast`, `night`, and for rooms `cozy-night`, `morning-kitchen` or `rainy-day` |
 | `--turn <angle>` | Turn the model for a render |
 | `--out <file>` | Where to save a render, or a scene's or sprites' folder |

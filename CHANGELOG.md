@@ -1,5 +1,32 @@
 # Changelog
 
+## v2026.12.27.2
+
+Walks that don't slide ([#19](https://github.com/zeveck/claygen/issues/19)):
+
+- **`walkCycle({ planted: true })`** keeps the foot on the floor where it's put: the body dips as the feet
+  land, and the other foot is lifted past. The clip, and the sprites' JSON, give its **`stride`**, how far the
+  character goes in one cycle, so a game can step a walk by distance.
+- **`run: true`** makes a run, with both feet in the air between steps.
+- `frames` (8 for a narrow sprite strip, and the fewest for a run), `armSwing`, `feet` for feet that stay
+  level, `front` for an animal on four, and `name` for a second walk in the same model.
+
+Triangles and sizes ([#20](https://github.com/zeveck/claygen/issues/20)):
+
+- The over-30,000-triangles warning names the heaviest pieces and their counts. A draft gives it too, with
+  what they'll come to at full detail.
+- `cells: 4` on a piece keeps at least that many cells across its thickness, slanted or not, in a draft too:
+  for face lines, brows and whiskers.
+- `sprites --height-px 160` makes the model itself that many pixels tall.
+- A sprite frame too big for the browser to draw is an error now. It used to come out cut off.
+
+Poses from the side ([#21](https://github.com/zeveck/claygen/issues/21)):
+
+- The preview sheet shows each clip's four frames from the side too, small, on a floor line, where a pose that
+  reads well three-quarter can lose its arms or its face.
+
+Models you already have come out exactly the same.
+
 ## v2026.12.27
 
 Sprite bounds, and props in meters ([#23](https://github.com/zeveck/claygen/issues/23)):

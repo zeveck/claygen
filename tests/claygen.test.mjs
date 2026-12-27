@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -14,7 +14,7 @@ const CLI = path.join(SKILL, 'claygen.cjs');
 const FIX = path.join(ROOT, 'tests/fixtures');
 const { sd, op, onSurface, handmade } = await import(pathToFileURL(path.join(SKILL, 'lib/shapes.js')).href);
 const { sculpt } = await import(pathToFileURL(path.join(SKILL, 'lib/sculpt.js')).href);
-const { bake } = await import(pathToFileURL(path.join(SKILL, 'lib/bake.js')).href);
+const { bake, runModel } = await import(pathToFileURL(path.join(SKILL, 'lib/bake.js')).href);
 const { readGlb } = await import(pathToFileURL(path.join(SKILL, 'lib/glb.js')).href);
 const blob = await import(pathToFileURL(path.join(FIX, 'blob.model.js')).href);
 const faulty = await import(pathToFileURL(path.join(FIX, 'faulty.model.js')).href);
@@ -936,6 +936,152 @@ test('meters(): a prop written at its real size is the same clay as one in puppe
   const high = await bake({ build: (tk) => { const m = tk.meters(0.2); m.root.part('ball').add(m.piece(m.sd.sphere(0, 0.2, 0, 0.05), 0x884422, { detail: 300, lumps: 0, dents: 0 })); return {}; } });
   assert.match(high.info.warnings.join('; '), /it floats 0\.1(4|5)\d above the floor/);
   await assert.rejects(bake({ build: (tk) => { tk.meters(); return {}; } }), /how big the model is/);
+});
+
+// A puppet of a body and two legs in shoes, sculpted off the shape a walk helper might assume.
+const walker = (opts, legs = [[1, 'legL', 0.3], [-1, 'legR', 0.3]], feet = false) => (tk) => {
+  const { sd, piece, root, walkCycle } = tk, body = root.part('body');
+  body.add(piece(sd.ellipsoid(0, 0.6, 0, 0.2, 0.32, 0.2), 0x884422, { detail: 24 }));
+  for (const [s, n, h, z = 0] of legs) {
+    const leg = body.part(n, { at: [s * 0.1, h, z] }); leg.add(piece(sd.capsule([s * 0.1, h, z], [s * 0.1, 0.1, z], 0.05), 0xcc8866, { detail: 40, lumps: 0, dents: 0 }));
+    const foot = feet ? leg.part(n.replace('leg', 'foot'), { at: [s * 0.1, 0.1, z] }) : leg;
+    foot.add(piece(sd.ellipsoid(s * 0.1, 0.05, z + 0.04, 0.06, 0.06, 0.12), 0x3344aa, { detail: 50, lumps: 0, dents: 0, floor: 0 }));
+  }
+  const w = walkCycle(opts); return { poses: w.poses, clips: { go: w.clip } };
+};
+// What each leg's lowest points do in the finished file, frame by frame: how high the lowest is, and how far
+// the one that's down strays from the ground going by at stride / frames.
+const footing = (glb, legNames) => {
+  const { json, bin } = readGlb(glb), clip = json.animations[0], { frames, stride } = clip.extras;
+  const acc = (i) => { const a = json.accessors[i], v = json.bufferViews[a.bufferView], at = bin.byteOffset + (v.byteOffset || 0) + (a.byteOffset || 0); return new Float32Array(bin.buffer.slice(at, at + a.count * { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type] * 4)); };
+  const parent = []; json.nodes.forEach((n, i) => (n.children || []).forEach((c) => { parent[c] = i; }));
+  const world = (f, i, p) => {
+    for (let k = i; k != null; k = parent[k]) {
+      const n = json.nodes[k], at = { translation: n.translation || [0, 0, 0], rotation: n.rotation || [0, 0, 0, 1], scale: n.scale || [1, 1, 1] };
+      for (const c of clip.channels) if (c.target.node === k) { const w = c.target.path === 'rotation' ? 4 : 3; at[c.target.path] = acc(clip.samplers[c.sampler].output).subarray(f * w, f * w + w); }
+      const [x, y, z, w] = at.rotation, v = p.map((q, j) => q * at.scale[j]), t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+      p = [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]].map((q, j) => q + at.translation[j]);
+    }
+    return p;
+  };
+  return { frames, stride, legs: legNames.map((name) => {
+    const pts = []; json.nodes.forEach((n, i) => { let k = i; while (k != null && json.nodes[k].name !== name) k = parent[k]; if (k == null || n.mesh == null) return;
+      for (const p of json.meshes[n.mesh].primitives) { const a = acc(p.attributes.POSITION); for (let q = 0; q < a.length; q += 9) if (a[q + 1] < -0.1) pts.push([i, [a[q], a[q + 1], a[q + 2]]]); } });
+    const all = Array.from({ length: frames }, (_, f) => pts.map(([i, p]) => world(f, i, p)));
+    return all.map((now, f) => {
+      const next = all[(f + 1) % frames], low = Math.min(...now.map((p) => p[1]));
+      const slips = now.map((p, i) => [p, next[i]]).filter(([p, q]) => p[1] < 0.015 && q[1] < 0.015).map(([p, q]) => Math.abs(p[2] - q[2] - stride / frames));
+      return { low, slip: slips.length ? Math.min(...slips) : null };
+    });
+  }) };
+};
+
+test('a planted walk: the foot that is down stays put, whatever the legs are like (#19)', async () => {
+  const four = [[1, 'legL', 0.3, -0.2], [-1, 'legR', 0.3, -0.2], [1, 'foreL', 0.42, 0.2], [-1, 'foreR', 0.42, 0.2]];
+  for (const [what, opts, legs, feet] of [['a walk', { arms: [], planted: true }], ['8 frames', { arms: [], planted: true, frames: 8 }], ['feet of their own', { arms: [], planted: true, feet: ['footL', 'footR'] }, undefined, true],
+    ['on four', { planted: true, front: ['foreL', 'foreR'] }, four]]) {
+    const { glb, info } = await bake({ build: walker(opts, legs, feet) }, { name: 'x' });
+    const names = (legs || [[0, 'legL'], [0, 'legR']]).map((l) => l[1]), { frames, stride, legs: seen } = footing(glb, names);
+    assert.equal(info.clips[0].stride, stride); assert.equal(frames, opts.frames || 12);
+    assert.ok(stride > 0.3 && stride < 0.8, `${what}: a stride of ${stride}`);
+    seen.forEach((rows, i) => {
+      const start = [0, frames / 2, frames / 2, 0][i];   // the frame its foot lands on
+      for (let k = 0; k < frames; k++) {
+        const { low, slip } = rows[(start + k) % frames], say = `${what}: ${names[i]}, frame ${(start + k) % frames}`;
+        assert.ok(low > -0.012, `${say} is ${low.toFixed(3)} into the floor`);
+        if (k < frames / 2) assert.ok(low < 0.012, `${say} floats ${low.toFixed(3)}`);
+        if (k < frames / 2 - 1) assert.ok(slip !== null && slip < 0.006, `${say} slides ${slip}`);
+        if (k === Math.floor(frames * 0.75)) assert.ok(low > 0.015, `${say} is lifted past (${low.toFixed(3)})`);
+      }
+    });
+  }
+});
+
+test('a run has both feet in the air between steps, and a longer stride (#19)', async () => {
+  const walk = footing((await bake({ build: walker({ arms: [], planted: true }) }, { name: 'x' })).glb, ['legL', 'legR']);
+  const run = footing((await bake({ build: walker({ arms: [], run: true, frames: 8 }) }, { name: 'x' })).glb, ['legL', 'legR']);
+  assert.ok(run.stride > walk.stride * 1.6, `${run.stride} against ${walk.stride}`);
+  assert.ok(run.legs.every((rows) => rows[3].low > 0.02 && rows[7].low > 0.02), 'in the air at frames 3 and 7');
+  assert.ok(run.legs[0][0].low < 0.012 && run.legs[1][4].low < 0.012, 'and they land');
+  await assert.rejects(bake({ build: walker({ arms: [], run: true, frames: 6 }) }, { name: 'x' }), /8 frames or more/);
+  // The stride grows with --height, and a model written in meters gets the same walk at its size.
+  const two = (tk, k) => { const { sd, piece, root, walkCycle } = tk, body = root.part('body');
+    for (const [s, n] of [[1, 'legL'], [-1, 'legR']]) body.part(n, { at: [s * 0.1 * k, 0.5 * k, 0] }).add(piece(sd.capsule([s * 0.1 * k, 0.5 * k, 0], [s * 0.1 * k, 0.06 * k, 0], 0.06 * k), 0xcc8866, { detail: 40 / k }));
+    const w = walkCycle({ arms: [], planted: true }); return { poses: w.poses, clips: { go: w.clip } }; };
+  const at = async (mod, o) => (await bake({ build: mod }, { name: 'x', ...o })).info, plain = await at((tk) => two(tk, 1)), tall = await at((tk) => two(tk, 1), { height: plain.height * 3 }), meters = await at((tk) => two(tk.meters(0.4), 0.4));
+  assert.ok(Math.abs(tall.clips[0].stride / plain.clips[0].stride - 3) < 0.01); assert.ok(Math.abs(meters.clips[0].stride / plain.clips[0].stride - 0.4) < 0.002, `${meters.clips[0].stride}`);
+  // The body's dip and the legs' moves scale with it too, and a leg never stretches out of its hip: it goes up into the body, if anywhere.
+  const poses = async (tk) => { let out; const root = await runModel({ build: (kit) => (out = two(...tk(kit))) }); return root.poses; };
+  const a = await poses((tk) => [tk, 1]), b = await poses((tk) => [tk.meters(0.4), 0.4]);
+  const dips = Object.values(a).map((p) => p.body.move[1]);
+  assert.ok(Math.max(...dips) - Math.min(...dips) > 0.01, `the body dips as the feet land: ${dips}`);
+  for (const [name, p] of Object.entries(a)) {
+    assert.ok(Math.abs(b[name].body.move[1] - p.body.move[1]) < 1e-3, `${name}: ${b[name].body.move[1]} against ${p.body.move[1]}`);
+    for (const l of ['legL', 'legR']) assert.ok((p[l].move?.[1] ?? 0) > -0.012, `${name}: ${l} drops ${p[l].move?.[1]} from its hip`);
+  }
+});
+
+test('walkCycle: arms go against the legs, only where there are arms, and two walks can live in one model (#19)', async () => {
+  const build = (arms, more = {}) => (tk) => { const { sd, piece, root, walkCycle } = tk, body = root.part('body');
+    for (const [s, n] of [[1, 'legL'], [-1, 'legR']]) body.part(n, { at: [s * 0.1, 0.5, 0] }).add(piece(sd.capsule([s * 0.1, 0.5, 0], [s * 0.1, 0.06, 0], 0.06), 0xcc8866, { detail: 40 }));
+    if (arms) for (const [s, n] of [[1, 'armL'], [-1, 'armR']]) body.part(n, { at: [s * 0.2, 0.8, 0] }).add(piece(sd.capsule([s * 0.2, 0.8, 0], [s * 0.2, 0.5, 0], 0.04), 0xcc8866, { detail: 40 }));
+    const walk = walkCycle({ planted: true }), sneak = walkCycle({ planted: true, name: 'sneak', swing: 0.2, ...more });
+    return { poses: { ...walk.poses, ...sneak.poses }, clips: { walk: walk.clip, sneak: sneak.clip } }; };
+  const { poses, clips } = await runModel({ build: build(true) });
+  assert.ok(poses['walk-0'].legL.turn[0] * poses['walk-0'].armL.turn[0] < 0 && poses['walk-0'].legL.turn[0] * poses['walk-0'].armR.turn[0] > 0, 'arms against the legs');
+  assert.ok(poses['walk-0'] && poses['sneak-0'] && clips.walk.keys[0][1] === 'walk-0' && clips.sneak.keys[0][1] === 'sneak-0');
+  assert.ok(clips.sneak.stride < clips.walk.stride * 0.6);
+  const bare = await bake({ build: build(false) }, { name: 'x' }); assert.deepEqual(bare.info.warnings.filter((w) => /arm/.test(w)), []);
+});
+
+test('walkCycle as it was: the same poses and clip, with frames and armSwing (#19)', async () => {
+  const { walkCycle } = await import(pathToFileURL(path.join(SKILL, 'lib/puppet.js')).href);
+  const w = walkCycle({ swing: 0.4 });
+  assert.deepEqual(w.clip, { loop: true, ease: 'inOut', keys: [[0, 'walk-a'], [3, 'walk-pass'], [6, 'walk-b'], [9, 'walk-pass'], [12, 'walk-a']] });
+  assert.deepEqual(w.poses['walk-pass'], { body: { move: [0, 0.03, 0] } }); assert.equal(w.poses['walk-a'].armL.turn[0], -0.4 * 0.8);
+  assert.equal(walkCycle({ frames: 8 }).clip.keys.at(-1)[0], 8); assert.equal(walkCycle({ armSwing: 1 }).poses['walk-a'].armR.turn[0], 0.45);
+  assert.throws(() => walkCycle({ frames: 3 }), /frames/); assert.throws(() => walkCycle({ feet: ['a', 'b'] }), /planted/);
+  assert.throws(() => walkCycle({ planted: true }), /given to build/);
+});
+
+test('the triangle warning names the heaviest pieces, in a draft too; cells keeps thin ones whole (#20)', async () => {
+  const mod = { build: ({ sd, piece, root }) => { root.part('head').add(piece(sd.ellipsoid(0, 0.5, 0, 0.3, 0.5, 0.3), 0xc6914c, { detail: 60 }), piece(sd.ellipsoid(0, 0.4, 0.2, 0.25, 0.3, 0.2), 0xddbb88, { seed: 9, detail: 120 }),
+    piece(sd.capsule([-0.1, 0.6, 0.3], [0.1, 0.6, 0.3], 0.01), 0x332211, { seed: 7, detail: 100, cells: 4 })); return {}; } };
+  const full = await bake(mod, { name: 'x' }), draft = await bake(mod, { name: 'x', detailScale: 0.5, draft: true });
+  const number = (w) => Number(w.match(/([\d,]+) triangles/)[1].replace(/,/g, ''));
+  assert.equal(full.info.warnings.length, 1, full.info.warnings.join('; ')); assert.equal(draft.info.warnings.length, 1, draft.info.warnings.join('; '));
+  assert.match(full.info.warnings[0], /heaviest pieces: head: piece seed 9 \(#ddbb88, at 0, 0\.4, 0\.2\), [\d,]+; head: piece seed 1/);
+  assert.match(draft.info.warnings[0], /^about [\d,]+ triangles at full detail.*seed 9/);
+  assert.deepEqual((await bake(mod, { name: 'x', detailScale: 0.4 })).info.warnings, [], '--detail 0.4 is the size it is meant to be: nothing to warn of');
+  assert.equal(number(full.info.warnings[0]), full.info.triangles); assert.ok(Math.abs(number(draft.info.warnings[0]) / full.info.triangles - 1) < 0.03);
+});
+
+test('cells: a slanted face line is measured by its own thickness, with no false warning (#20)', async () => {
+  for (const [what, make] of [['a slanted brow', (sd) => sd.capsule([0.02, 0.8, 0.2], [0.12, 0.85, 0.15], 0.006)], ['a grin', (sd) => sd.coil([[-0.1, 0.8, 0.15], [-0.05, 0.77, 0.19], [0, 0.76, 0.2], [0.05, 0.77, 0.19], [0.1, 0.8, 0.15]], 0.006)],
+    ['a flat patch', (sd) => sd.ellipsoid(0, 0.5, 0.2, 0.05, 0.05, 0.006)]]) for (const detailScale of [1, 0.5]) {
+    let shape; const { glb, info } = await bake({ build: ({ sd, piece, root }) => { shape = make(sd); root.part('head').add(piece(sd.ellipsoid(0, 0.3, 0, 0.2, 0.3, 0.2), 0xc6914c, { detail: 20 }));
+      root.part('line').add(piece(shape, 0x332211, { lumps: 0, dents: 0, detail: 30, cells: 4 })); return {}; } }, { name: 'x', detailScale, draft: detailScale < 1 });
+    assert.deepEqual(info.warnings.filter((w) => /cells/.test(w)), [], what);
+    // Whole: every point of the line's middle is inside the clay, so its volume is near the shape's own.
+    const { json, bin } = readGlb(glb), i = json.nodes.findIndex((n) => n.name === 'line'), mesh = json.nodes.find((n, k) => n.mesh != null && (k === i || (json.nodes[i].children || []).includes(k))).mesh;
+    const read = (n, T, w) => { const a = json.accessors[n], v = json.bufferViews[a.bufferView], at = bin.byteOffset + (v.byteOffset || 0) + (a.byteOffset || 0); return new T(bin.buffer.slice(at, at + a.count * w * T.BYTES_PER_ELEMENT)); };
+    const pr = json.meshes[mesh].primitives[0], P = read(pr.attributes.POSITION, Float32Array, 3), A = json.accessors[pr.indices], I = read(pr.indices, A.componentType === 5125 ? Uint32Array : Uint16Array, 1);
+    let volume = 0; for (let t = 0; t < I.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => P.subarray(I[t + k] * 3, I[t + k] * 3 + 3)); volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }
+    const b = shape.box, n = 60, d = [0, 1, 2].map((k) => (b[k + 3] - b[k]) / n); let own = 0;
+    for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) for (let z = 0; z < n; z++) if (shape(b[0] + (x + 0.5) * d[0], b[1] + (y + 0.5) * d[1], b[2] + (z + 0.5) * d[2]) < 0) own += d[0] * d[1] * d[2];
+    const kept = volume / (own * json.nodes[0].scale?.[0] ** 3 || own); assert.ok(kept > 0.75 && kept < 1.35, `${what} at ${detailScale}: ${kept.toFixed(2)} of its clay`);
+  }
+});
+
+test('sprites --height-px, the stride in their JSON, and the sheet\'s side frames (#19, #20, #21)', () => {
+  const run = (...a) => { try { return JSON.parse(execFileSync(process.execPath, [path.join(SKILL, 'claygen.cjs'), 'sprites', path.join(ROOT, 'examples/assets/claygen/puppet/puppet.glb'), '--dry-run', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); } catch (e) { return JSON.parse(e.stdout); } };
+  assert.equal(run('--height-px', '160').heightPx, 160); assert.equal(run().size, 256);
+  assert.match(run('--height-px', '160', '--size', '256').error, /not both/); assert.match(run('--height-px', '4').error, /16 to 1024/);
+  const page = fs.readFileSync(path.join(SKILL, 'viewer/sprites.html'), 'utf8'), sheet = fs.readFileSync(path.join(SKILL, 'viewer/sheet.html'), 'utf8');
+  assert.match(fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8'), /&heightPx=\$\{tall\}/); assert.match(page, /drawingBufferWidth < W \* ss/);
+  assert.match(page, /Math\.round\(Number\(q\.get\('heightPx'\)\) \* \(top - bottom\)\)/); assert.match(page, /stride: c\.userData\.stride/);
+  assert.match(fs.readFileSync(path.join(SKILL, 'claygen.cjs'), 'utf8'), /c\.stride \? \{ stride: c\.stride \}/);
+  assert.match(sheet, /holder\.rotation\.y = Math\.PI \/ 2/, 'facing right, as sprites do'); assert.match(sheet, /the same, from the side/);
 });
 
 test('release files agree', () => {

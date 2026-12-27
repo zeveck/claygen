@@ -102,7 +102,7 @@ Look at the frames, not the code.
 | `render <name or file.glb>` | A still (`--still <frame>`) or a loop (`--loop --clip <name>`, needs ffmpeg) on the set |
 | `inspect <name or file.glb>` | Size, parts, triangles, clips (instant) |
 | `kit <folder>` | Copy the runtime kit and three.js into a game or page |
-| `sprites <name or file.glb>` | Clay sprites for a 2D game: each clip as a strip of transparent frames from one angle (`--angle`, `--dirs`, `--size`, `--clips`, `--no-shadow`), with a JSON of frame size, feet anchor and the height in pixels; see `references/runtime.md` |
+| `sprites <name or file.glb>` | Clay sprites for a 2D game: each clip as a strip of transparent frames from one angle (`--angle`, `--dirs`, `--size` or `--height-px`, `--clips`, `--no-shadow`), with a JSON of frame size, feet anchor and the height in pixels; see `references/runtime.md` |
 | `view <name or file.glb>` | An interactive viewer in the browser, on this computer only, until stopped: orbit, play each clip, show the joints (`--port`). Start it in the background and tell the person its address; stop it when they're done |
 | `scene <scene.js>` | Place models in a scene: a folder with the page, `renders/still.png`, `loop.webp`, `loop-sheet.png` and `claygen-scene.json` (see `references/scenes.md`) |
 
@@ -120,6 +120,7 @@ Look at the frames, not the code.
 | `--still <frame>` | `render`: one frame (default 0) |
 | `--loop` | `render`: every frame of `--clip`, as an animated WebP |
 | `--size <s>` | `render`: `small`, `sd`, `wide`, `hd`, `square` or `WxH` (default `small`; `scene`: `wide`); `sprites`: a frame's height in pixels (default 256) |
+| `--height-px <n>` | `sprites`: the model's own height in pixels, whatever room its clips need (instead of `--size`) |
 | `--light <preset>` | `studio`, `morning`, `golden`, `overcast`, `night`, and for interiors `cozy-night`, `morning-kitchen` or `rainy-day` |
 | `--turn <radians>` | `render`: turn the model (default -0.45, three-quarter) |
 | `--out <file>` | `render`: where to write; `scene`: the folder (default `scenes/<name>`); `sprites`: the folder (default `<model>/sprites`) |
@@ -142,7 +143,7 @@ one browser and always closes it. Keep previews small while iterating.
 assets/claygen/bear/
   bear.glb            stands on y = 0, faces +Z, in meters; a node per part, clips on twos
   claygen.json        what was made: height, size, parts, poses, clips, triangles, warnings
-  preview/sheet.png   five views (front, three-quarter, side, back, low) with the height and a +Z arrow, the reference, a row per clip
+  preview/sheet.png   five views (front, three-quarter, side, back, low) with the height and a +Z arrow, the reference, a row per clip (three-quarter, and small from the side)
   source/             a copy of the model file, so it can be made again
   renders/            stills and loops from render
 ```

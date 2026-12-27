@@ -49,22 +49,39 @@ function inMeters(kit, size) {
     piece: (shape, colour, opts = {}) => piece(inUnits(shape, size), colour, { ...opts,
       ...(opts.detail != null ? { detail: opts.detail * size } : {}), ...(opts.floor != null ? { floor: opts.floor / size } : {}) }),
     bead: (at, radius, colour, opts) => bead(at.map((v) => v / size), radius / size, colour, opts),
-    walkCycle: (o = {}) => walkCycle({ bob: 0.03 * size, ...o }),
+    walkCycle: (o = {}) => walkCycle({ bob: 0.03 * size, ...o }, root),
   };
 }
 const posesInUnits = (poses, unit) => (unit === 1 ? poses : Object.fromEntries(Object.entries(poses).map(([name, pose]) => [name,
   Object.fromEntries(Object.entries(pose).map(([part, me]) => [part, me.move ? { ...me, move: me.move.map((v) => v / unit) } : me]))])));
 
+// How thick a shape is: twice the depth of the deepest point in it. Found from the best of a coarse grid
+// by steps that shrink, since a thin line may slip between the grid's points.
+function thickness(f) {
+  const b = f.box, N = 12, size = [0, 1, 2].map((k) => (b[k + 3] - b[k]) / N), seen = [];
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) for (let k = 0; k <= N; k++) { const p = [b[0] + i * size[0], b[1] + j * size[1], b[2] + k * size[2]]; seen.push([f(...p), p]); }
+  let depth = 0;
+  for (let [d, p] of seen.sort((a, c) => a[0] - c[0]).slice(0, 12)) {
+    for (let step = Math.max(...size); step > Math.min(...size) / 400;) {
+      let best = null;
+      for (let k = 0; k < 3; k++) for (const s of [-step, step]) { const q = [...p]; q[k] += s; const e = f(...q); if (e < (best ? best[0] : d)) best = [e, q]; }
+      if (best) [d, p] = best; else step /= 2;
+    }
+    depth = Math.max(depth, -d);
+  }
+  return depth > 0 ? 2 * depth : Infinity;
+}
+
 // Run a model module's build() and return its parts, poses and clips.
 export async function runModel(mod) {
   const root = new Part('root');
-  const toolkit = { sd, op, onSurface, noise3, piece, bead, root, walkCycle, ease };
+  const toolkit = { sd, op, onSurface, noise3, piece, bead, root, walkCycle: (o) => walkCycle(o, root), ease };
   toolkit.meters = (size) => inMeters(toolkit, size);
   const out = (await mod.build(toolkit)) || {};
   return { root, poses: posesInUnits(out.poses || {}, root.unit), clips: out.clips || {}, meta: mod.meta || {} };
 }
 
-export async function bake(mod, { name, height = null, detailScale = 1, log = () => {} } = {}) {
+export async function bake(mod, { name, height = null, detailScale = 1, draft = false, log = () => {} } = {}) {
   const t0 = Date.now();
   const { root, poses, clips, meta } = await runModel(mod);
   name = name || meta.name || 'model';
@@ -78,19 +95,22 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
   const clayShapes = parts.flatMap((p) => p.pieces.filter((x) => x.kind === 'clay' && !clear(x)).map((x) => x.shape));
 
   // Sculpt.
-  const meshes = new Map(); let triangles = 0;
+  const meshes = new Map(), weights = []; let triangles = 0;
   for (const p of parts) {
     const list = [];
     for (const pc of p.pieces) {
+      let grow = 1;   // how many times the triangles it has at full detail
       if (pc.kind === 'clay') {
-        const o = pc.opts, detail = (o.detail ?? 64) * detailScale;
-        const b = pc.shape.box, span = Math.min(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+        const o = pc.opts, b = pc.shape.box, span = Math.min(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+        // cells: at least this many across its thickness (a slanted line's own, not its box's), in a draft too.
+        const least = o.cells ? o.cells / Math.min(span, thickness(pc.shape)) : 0, detail = Math.max((o.detail ?? 64) * detailScale, least);
+        grow = (Math.max(o.detail ?? 64, least) / detail) ** 2;
         const reach = Math.max(0.08, span * 0.28);
         const near = clayShapes.filter((s) => s !== pc.shape && boxes.meet(boxes.pad(s.box, reach), b).every((v, i, a) => i >= 3 || v <= a[i + 3]));
         const g = sculptPiece(pc.shape, { seed: o.seed ?? 1, lumps: clear(pc) ? 0 : o.lumps ?? 1, dents: clear(pc) ? 0 : o.dents ?? 2, detail, floor: o.floor === undefined ? null : o.floor, ao: clear(pc) ? 0 : o.ao ?? 1, others: clear(pc) ? [] : near });
         if (g.clipped) warnings.push(`${p.name}: a piece was cut off at the edge of its sculpting box`);
         // Glass is thin by design: it needs only 2 cells across (fewer leaves holes).
-        if (span / g.cell < (clear(pc) ? 2 : 4)) warnings.push(`${p.name}: ${pieceName(pc, root.unit)} is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
+        if (span / g.cell < (clear(pc) ? 2 : 4) - 0.01) warnings.push(`${p.name}: ${pieceName(pc, root.unit)} is only ${(span / g.cell).toFixed(1)} cells across; raise its detail`);
         if (!g.positions.length) { warnings.push(`${p.name}: a piece came out empty`); continue; }
         list.push({ g, material: clear(pc) ? { kind: 'clay', colour: pc.colour, [o.glass ? 'glass' : 'water']: true } : { kind: 'clay', colour: pc.colour, ...CLAY_DEFAULTS, ...(o.material || {}) } });
       } else {
@@ -98,7 +118,8 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
         for (let i = 0; i < g.positions.length; i += 3) { g.positions[i] += pc.at[0]; g.positions[i + 1] += pc.at[1]; g.positions[i + 2] += pc.at[2]; }
         list.push({ g, material: { kind: 'bead', colour: pc.colour, gloss: pc.opts.gloss ?? 1 } });
       }
-      const g = list[list.length - 1].g;
+      const g = list[list.length - 1].g, n = g.indices.length / 3;
+      weights.push([n, grow, `${p.name}: ${pc.kind === 'clay' ? pieceName(pc, root.unit) : 'a bead'}`]);
       // Into the part's own space: relative to its pivot.
       const [px, py, pz] = pivot.get(p);
       for (let i = 0; i < g.positions.length; i += 3) { g.positions[i] -= px; g.positions[i + 1] -= py; g.positions[i + 2] -= pz; }
@@ -132,7 +153,11 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
   if (mn[1] < -0.05) warnings.push(`it reaches ${far(-mn[1])} below the floor (y = 0)`);
   // A fish, a bird or a wreath floats by design: meta.floats says so.
   if (mn[1] > 0.01 && !meta.floats) warnings.push(`it floats ${far(mn[1])} above the floor (y = 0); if it's meant to (a fish, a bird, a wreath), say meta.floats: true`);
-  if (triangles > 30000) warnings.push(`${triangles} triangles: over 30,000 is heavy for a phone; lower the detail`);
+  // Too heavy, or (from a draft) going to be at full detail: say which pieces to lower first.
+  // (Any other --detail is the size it's meant to be.)
+  const tally = weights.map(([n, grow, name]) => [draft ? n * grow : n, name]), whole = tally.reduce((n, [t]) => n + t, 0), count = (n) => (draft ? Math.round(n / 100) * 100 : n).toLocaleString('en-US');
+  if (whole > 30000) warnings.push(`${draft ? `about ${count(whole)} triangles at full detail` : `${count(whole)} triangles`}: over 30,000 is heavy for a phone; lower the detail of the heaviest pieces: ${
+    tally.sort((a, b) => b[0] - a[0]).slice(0, 4).map(([n, name]) => `${name}, ${count(n)}`).join('; ')}`);
   // Eyes: props use beads too (baubles, berries, knobs, buttons). The eyes are the beads on a head, if
   // the model has one; with no head, a few beads may be eyes, but many are decoration. { eye: false }
   // leaves a bead out, { eye: true } counts it.
@@ -278,9 +303,11 @@ export async function bake(mod, { name, height = null, detailScale = 1, log = ()
         }
       }
     }
-    J.animations.push({ name: cname, channels, samplers, extras: { loop: !!clip.loop, fps: clip.fps || 12, frames: clip.loop ? frames.length - 1 : frames.length } });
+    // How far a planted walk carries the character in one cycle, at the model's real size.
+    const stride = clip.stride > 0 ? { stride: +(clip.stride / root.unit * scale).toFixed(4) } : {};
+    J.animations.push({ name: cname, channels, samplers, extras: { loop: !!clip.loop, fps: clip.fps || 12, frames: clip.loop ? frames.length - 1 : frames.length, ...stride } });
     const shown = clip.loop ? frames.length - 1 : frames.length;
-    clipInfo.push({ name: cname, fps: clip.fps || 12, frames: shown, seconds: +(shown / (clip.fps || 12)).toFixed(3), loop: !!clip.loop });
+    clipInfo.push({ name: cname, fps: clip.fps || 12, frames: shown, seconds: +(shown / (clip.fps || 12)).toFixed(3), loop: !!clip.loop, ...stride });
     if (clip.loop) {
       const first = clip.keys[0][1], last = clip.keys[clip.keys.length - 1][1];
       if (first !== last) warnings.push(`clip ${cname} loops, but ends on ${last} and starts on ${first}: it will jump`);

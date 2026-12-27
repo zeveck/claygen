@@ -6,7 +6,7 @@
 // Clay sprites for 2D games: each clip's frames (on twos, the boil baked in, the set's light) on a
 // transparent background, from a fixed angle, through an orthographic camera, so a sprite is the same size
 // wherever it is. One frame box for every clip and direction, so the feet stay at one anchor point.
-// ?glb=/model.glb&clips=a,b&angle=side|three-quarter|top&dirs=1|4|8&size=256&shadow=1&light=studio&attach=RightHand,Hat
+// ?glb=/model.glb&clips=a,b&angle=side|three-quarter|top&dirs=1|4|8&size=256 (or heightPx=160)&shadow=1&light=studio&attach=RightHand,Hat
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { applyClay, claySet, setupRenderer, boil, seekClip } from '../kit/clay.js';
@@ -93,8 +93,11 @@ try {
   const pad = 0.06 + (shadow ? 0.12 : 0);
   const left = vb.min.x - pad, right = vb.max.x + pad, top = vb.max.y + 0.04, bottom = vb.min.y - (shadow ? pad : 0.04);
   Object.assign(camera, { left, right, top, bottom }); camera.updateProjectionMatrix();
-  const W = Math.round(size * (right - left) / (top - bottom)), H = size;
+  // The frame's height, or the height that draws the model (1 unit tall) that many pixels tall.
+  const H = q.get('heightPx') ? Math.round(Number(q.get('heightPx')) * (top - bottom)) : size, W = Math.round(H * (right - left) / (top - bottom));
   renderer.setSize(W * ss, H * ss, false);
+  // Past what the browser can draw at once it would cut the frame off, and say nothing.
+  if (renderer.getContext().drawingBufferWidth < W * ss || renderer.getContext().drawingBufferHeight < H * ss) throw new Error(`a frame would be ${W}x${H} pixels, more than the browser can draw at once: ask for a smaller height`);
   // Where the feet are (the origin on the floor), in pixels from the frame's top left.
   const feet = new THREE.Vector3(0, 0, 0).applyMatrix4(inv);
   const anchor = pixelOf([feet.x, feet.y], { left, right, top, bottom }, [W, H]).map(Math.round);
@@ -130,7 +133,7 @@ try {
   // its own height from this, whatever room its clips needed in the frame.
   res.height = height; res.heightPx = Math.round(H / (top - bottom));
   res.ok = true; res.frame = [W, H]; res.anchor = anchor; res.dirs = DIRS.map((d) => d[0]);
-  res.clips = list.map((c) => c ? { name: c.name, frames: framesOf(c), fps: c.userData?.fps || 12, loop: !!c.userData?.loop } : { name: 'still', frames: 1, fps: 12, loop: false });
+  res.clips = list.map((c) => c ? { name: c.name, frames: framesOf(c), fps: c.userData?.fps || 12, loop: !!c.userData?.loop, ...(c.userData?.stride ? { stride: c.userData.stride } : {}) } : { name: 'still', frames: 1, fps: 12, loop: false });
   // Each attach point in pixels from the anchor, per clip, point, direction and frame, as the strips are laid out.
   res.attach = {};
   for (const [cn, byName] of Object.entries(seen)) for (const [n, byDir] of Object.entries(byName)) for (const [d, vs] of Object.entries(byDir))

@@ -180,9 +180,21 @@ Each clip becomes a strip of frames (`<name>-<clip>.png`, or `<name>-<clip>-<dir
 `--dirs 4` or `8`) on a transparent background, on twos, with the clay's boil and the set's light in
 them. `<name>.json` gives the frame size, the model's height in pixels (`heightPx`), the anchor (the
 feet: the floor point under the model's origin, in pixels from a frame's top left, the same for every
-clip and direction), and each clip's frames,
-fps and whether it loops. A model with no
-clips gives one still (a prop, a piece of scenery).
+clip and direction), and each clip's frames, fps and whether it loops. A model with no clips gives one
+still (a prop, a piece of scenery).
+
+The camera looks slightly down, so from the side the near foot is drawn a pixel or three below the anchor and
+the far one about as much above it. Put the anchor on the ground line all the same, or a pixel or two above it.
+
+**A walk that doesn't slide.** A `planted` or `run` clip from `walkCycle` (puppets.md) has its `stride`: how far
+the character goes in one cycle, in the same units as `height` (in the sprites' JSON and claygen.json, and on the 3D
+clip as `clip.userData.stride`). Step it by the distance moved, not by time:
+
+```js
+frame = Math.floor(((distance / stride) % 1 + 1) % 1 * frames);   // distance in the model's units, + the way it faces
+```
+
+At a speed where that passes 15 frames a second or so, change to a run, whose stride is longer.
 
 **What shows** (`opaque: [x0, y0, x1, y1]`, under each clip) is the box round what's really drawn, in a
 frame's pixels, over all the clip's frames: `x1 - x0` is the visible width. Use it to lay ground pieces side
@@ -216,7 +228,8 @@ strip for left uses `-dx`. A model with no attach points writes none.
   Model one with its bottom near the floor (y = 0) and the anchor is its bottom, a handy point to
   place it by. One modelled up in the air gets an anchor below its frame (`anchor[1]` larger than the
   frame's height), and its shadow falls on the floor out of the frame: give it `--no-shadow`.
-- `--size` is a frame's height in pixels: 256 stays crisp on phones at a typical sprite size; draw
+- `--height-px 160` makes the model itself 160 pixels tall, whatever room its clips need: use it when you know
+  the size the game draws. `--size` is a frame's height in pixels: 256 stays crisp on phones at a typical sprite size; draw
   sprites at no more than that size on screen. The JSON says the strips' total bytes.
 - A sprite is lit like the preview sheet's front views, whichever way it faces, so its colours match
   the sheet and the picture. A soft contact shadow is drawn under the feet; `--no-shadow` leaves it out
